@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -34,7 +34,7 @@ const FACE_FILES = {
   meta: ['models/head_meta.json', 33e3], template: ['models/head_template.bin', 214e3],
   expr: ['models/head_expr.bin', 20.5e6], id: ['models/head_id.bin', 9.4e6],
   o2p: ['models/openxr_to_pca.bin', 104e3], bsNames: ['models/openxr_names.json', 1.3e3],
-  fitM: ['models/head_fitM.bin', 6.5e6], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
+  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_tongue.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
 };
 const MP_FILES = {full: ['models/pose_landmarker_full.task', 9.4e6], lite: ['models/pose_landmarker_lite.task', 5.8e6]};
 const loaded = {};
@@ -866,10 +866,10 @@ async function faceStep(il, dt) {
   if (!T.roi) T.roi = faceRoiFromPose(il);
   const pred = await T.step(frameCanvas, state.w, state.h);
   let ok = false;
-  if (pred) { ok = fit.step(pred.pts, true); if (!ok) T.roi = null; }
+  if (pred) { ok = fit.step(pred.pts, true, pred.sig); if (!ok) T.roi = null; }
   if (ok) {
     face.pred = pred; face.lastOk = performance.now();
-    view.faceE = Float64Array.from(face.smoothExpr.filter(fit.beta, dt));
+    view.faceE = Float64Array.from(face.smoothExpr.filter(fit.full(), dt));   // face + tongue
     view.faceR = face.smoothRot.filter(fit.R, dt);
     view.faceT = Array.from(face.smoothPos.filter(fit.t, dt));
     stats.faceTracked++;
