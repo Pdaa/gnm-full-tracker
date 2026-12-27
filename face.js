@@ -1,0 +1,483 @@
+// Face tracking for the GNM Full Tracker: the GNM Face Tracker's pipeline
+// (edge_xxs landmarks with LiteRT.js + GNM Head fitting), as a module.
+// Taken from https://github.com/Pdaa/gnm-face-tracker (app.js).
+import {loadLiteRt, loadAndCompile, Tensor} from './lib/litert.js';
+
+const params = new URLSearchParams(location.search);
+const ROI = 448;
+const NO_FACE_SIGMA = 0.05;
+const EXPAND = 0.2;
+export const CALIB_FRAMES = 60;
+const EXPR_REG = 3e-5, ID_REG = 3e-5;
+const DAMP = Number(params.get('damp')) || 3e-4;
+export const hooks = {};
+
+// --------------------------------------------------------------------------
+// Landmark model (LiteRT.js) with WebGPU self-test and CPU fallback
+// --------------------------------------------------------------------------
+let model = null, backendName = '';
+async function initModel(tfliteBuf) {
+  let threads = false;
+  if (self.crossOriginIsolated && params.get('threads') !== '0') {
+    try { await loadLiteRt('./lib/wasm/', {threads: true}); threads = true; }
+    catch (e) { console.warn('threaded runtime unavailable:', e.message); }
+  }
+  if (!threads) await loadLiteRt('./lib/wasm/');
+  const bytes = new Uint8Array(tfliteBuf);
+  const want = params.get('backend');
+  if (want !== 'wasm' && 'gpu' in navigator) {
+    try {
+      const m = await loadAndCompile(bytes.slice(), {accelerator: 'webgpu'});
+      if (await selfTest(m)) { model = m; backendName = 'GPU (WebGPU)'; return; }
+      console.warn('WebGPU results did not match the reference; using CPU.');
+      try { m.delete?.(); } catch {}
+    } catch (e) { console.warn('WebGPU unavailable:', e.message); }
+  }
+  model = await loadAndCompile(bytes, {accelerator: 'wasm'});
+  backendName = threads ? `CPU (${navigator.hardwareConcurrency} threads)` : 'CPU (1 thread)';
+}
+async function selfTest(m) {
+  const img = new Image(); img.src = 'selftest/crop.png'; await img.decode();
+  const c = new OffscreenCanvas(ROI, ROI); const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  const rgb = rgbaToRgb(g.getImageData(0, 0, ROI, ROI).data);
+  const ref = await (await fetch('selftest/ref.json')).json();
+  const {px} = await runModel(m, rgb);
+  let maxd = 0;
+  for (let i = 0; i < 729; i++) for (let j = 0; j < 2; j++) maxd = Math.max(maxd, Math.abs(px[i * 2 + j] - ref.pixel[i][j]));
+  console.log('WebGPU self-test max diff (px):', maxd);
+  return maxd < 3;
+}
+function rgbaToRgb(d) {
+  const out = new Uint8Array((d.length / 4) * 3);
+  for (let i = 0, j = 0; i < d.length; i += 4) { out[j++] = d[i]; out[j++] = d[i + 1]; out[j++] = d[i + 2]; }
+  return out;
+}
+async function runModel(m, rgb) {
+  const input = new Tensor(rgb, [1, ROI, ROI, 3]);
+  const outs = await m.run([input]);
+  input.delete();
+  let px = null, va = null;
+  for (const t of outs) {
+    const w = await t.moveTo('wasm');
+    const a = w.toTypedArray().slice();
+    w.delete(); t.delete?.();
+    if (a.length === 1458) px = a; else va = a;
+  }
+  return {px, va};
+}
+
+
+// --------------------------------------------------------------------------
+// ROI handling (port of gnm.prediction ROI: square framing + expansion)
+// --------------------------------------------------------------------------
+function squareRoi(x0, y0, x1, y1, expand) {
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const s = Math.max(x1 - x0, y1 - y0) * (1 + expand);
+  return {x: cx - s / 2, y: cy - s / 2, size: s};
+}
+const roiCanvas = new OffscreenCanvas(ROI, ROI);
+const roiCtx = roiCanvas.getContext('2d', {willReadFrequently: true});
+function cropRoi(src, roi) {
+  const k = ROI / roi.size;
+  roiCtx.setTransform(1, 0, 0, 1, 0, 0);
+  roiCtx.fillStyle = '#000'; roiCtx.fillRect(0, 0, ROI, ROI);
+  roiCtx.imageSmoothingEnabled = true; roiCtx.imageSmoothingQuality = 'high';
+  roiCtx.setTransform(k, 0, 0, k, -roi.x * k, -roi.y * k);
+  roiCtx.drawImage(src, 0, 0);
+  return rgbaToRgb(roiCtx.getImageData(0, 0, ROI, ROI).data);
+}
+async function predict(src, roi) {
+  const {px, va} = await runModel(model, cropRoi(src, roi));
+  const k = roi.size / ROI;
+  const pts = new Float64Array(1458);
+  for (let i = 0; i < 729; i++) { pts[2 * i] = px[2 * i] * k + roi.x; pts[2 * i + 1] = px[2 * i + 1] * k + roi.y; }
+  const sig = new Float64Array(729);
+  for (let i = 0; i < 729; i++) sig[i] = Math.sqrt(Math.max(va[i], 0)) / ROI;
+  const sorted = Array.from(sig).sort((a, b) => a - b);
+  return {pts, sig, medSigma: sorted[364]};
+}
+function bbox(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 729; i++) {
+    const x = pts[2 * i], y = pts[2 * i + 1];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return [x0, y0, x1, y1];
+}
+function iou(a, b) {
+  const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  const iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const inter = ix * iy, ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+  return ua > 0 ? inter / ua : 0;
+}
+
+// Online tracker: detect on the full frame (iteratively), then follow.
+const tracker = {
+  roi: null,
+  async step(src, w, h) {
+    if (!this.roi) {
+      let roi = squareRoi(0, 0, w, h, 0), prevBox = null, pred = null;
+      for (let s = 0; s < 3; s++) {
+        pred = await predict(src, roi);
+        if (!(pred.medSigma < NO_FACE_SIGMA * 2)) return null;
+        const b = bbox(pred.pts);
+        if (b[2] - b[0] < 8 || b[3] - b[1] < 8) return null;
+        roi = squareRoi(...b, EXPAND);
+        if (prevBox && iou(prevBox, b) > 0.95) break;
+        prevBox = b;
+      }
+      pred = await predict(src, roi);
+      if (!(pred.medSigma < NO_FACE_SIGMA)) return null;
+      this.roi = squareRoi(...bbox(pred.pts), EXPAND);
+      return pred;
+    }
+    const pred = await predict(src, this.roi);
+    if (!(pred.medSigma < NO_FACE_SIGMA)) { this.roi = null; return null; }
+    const b = bbox(pred.pts);
+    if (b[2] - b[0] < 8) { this.roi = null; return null; }
+    const next = squareRoi(...b, EXPAND), cur = this.roi;
+    // Small ROI moves are mostly landmark noise: damp them so the crop (and
+    // with it the landmarks) doesn't shiver; follow big moves immediately.
+    const move = Math.hypot(next.x + next.size / 2 - cur.x - cur.size / 2, next.y + next.size / 2 - cur.y - cur.size / 2) / cur.size;
+    const grow = Math.abs(next.size / cur.size - 1);
+    if (move < 0.06 && grow < 0.08) {
+      const k = 0.35;
+      next.x = cur.x + (next.x - cur.x) * k; next.y = cur.y + (next.y - cur.y) * k; next.size = cur.size + (next.size - cur.size) * k;
+    }
+    this.roi = next;
+    return pred;
+  },
+};
+
+
+// --------------------------------------------------------------------------
+// GNM Head data + live fitter
+// --------------------------------------------------------------------------
+let H = null;       // head data
+function setupHead(buf) {
+  const meta = JSON.parse(new TextDecoder().decode(buf.meta));
+  const V = meta.num_vertices, NE = meta.num_expr_fit, NI = meta.num_id_fit;   // fitted components
+  const NEr = meta.num_expr, NIr = meta.num_id;                                  // rendered components
+  const idx = meta.landmark_indices, L = idx.length, P = NE + NI;
+  const T = new Float32Array(buf.template);
+  const exprQ = new Int8Array(buf.expr), idQ = new Int8Array(buf.id);
+  const seR = Float64Array.from(meta.expr_scale), siR = Float64Array.from(meta.id_scale);
+  const se = seR.subarray(0, NE), si = siR.subarray(0, NI);
+  // Landmark-only bases: B[p][l][c], expression rows first, then identity.
+  const B = new Float64Array(P * L * 3);
+  for (let p = 0; p < P; p++) {
+    const q = p < NE ? exprQ : idQ, k = p < NE ? p : p - NE, sc = p < NE ? se[k] : si[k];
+    const off = k * V * 3;
+    for (let l = 0; l < L; l++) {
+      const v = idx[l] * 3, o = (p * L + l) * 3;
+      B[o] = q[off + v] * sc; B[o + 1] = q[off + v + 1] * sc; B[o + 2] = q[off + v + 2] * sc;
+    }
+  }
+  const lmT = new Float64Array(L * 3);
+  for (let l = 0; l < L; l++) for (let c = 0; c < 3; c++) lmT[l * 3 + c] = T[idx[l] * 3 + c];
+  const cm = [0, 0, 0];
+  for (let l = 0; l < L; l++) for (let c = 0; c < 3; c++) cm[c] += lmT[l * 3 + c] / L;
+  let xr = [Infinity, -Infinity];
+  for (let l = 0; l < L; l++) { xr[0] = Math.min(xr[0], lmT[l * 3]); xr[1] = Math.max(xr[1], lmT[l * 3]); }
+  H = {meta, V, NE, NI, NEr, NIr, seR, siR, L, P, idx, T, exprQ, idQ, se, si, B, lmT, cm,
+       skin: new Uint8Array(buf.skin), o2p: new Float32Array(buf.o2p), parts: new Uint16Array(buf.parts),
+       bsNames: JSON.parse(new TextDecoder().decode(buf.bsNames)).names,
+       lmWidth: xr[1] - xr[0], M: new Float32Array(buf.fitM),
+       tris: new Uint16Array(buf.tris), conn: meta.connectivity};
+}
+
+const fit = {
+  R: null, t: null, beta: null, alpha: null, calib: 0, K: null,
+  reset() { this.R = null; this.t = null; },
+  init() {
+    this.beta = new Float64Array(H.NE); this.alpha = new Float64Array(H.NI);
+    this.X = new Float64Array(H.L * 3); this.calib = 0;
+  },
+  recalibrate() { this.alpha.fill(0); this.calib = 0; hooks.onIdentity?.(); },
+  setCamera(w, h) { const f = Math.max(w, h); this.K = {f, cx: w / 2, cy: h / 2}; },
+  points() {   // current shape at the landmark vertices
+    const {L, NE, NI, B, lmT} = H, X = this.X, P = NE + NI;
+    X.set(lmT);
+    const n = L * 3;
+    for (let p = 0; p < P; p++) {
+      const c = p < NE ? this.beta[p] : this.alpha[p - NE];
+      if (c === 0) continue;
+      const o = p * n;
+      for (let i = 0; i < n; i++) X[i] += c * B[o + i];
+    }
+    return X;
+  },
+  initPose(obs) {
+    const {f, cx, cy} = this.K;
+    const [x0, y0, x1, y1] = bbox(obs);
+    const Z = (f * H.lmWidth) / Math.max(x1 - x0, 1);
+    let mx = 0, my = 0;
+    for (let i = 0; i < 729; i++) { mx += obs[2 * i] / 729; my += obs[2 * i + 1] / 729; }
+    this.R = [1, 0, 0, 0, -1, 0, 0, 0, -1];   // face (+z) towards the camera
+    const pc = [((mx - cx) * Z) / f, ((my - cy) * Z) / f, Z];
+    const Rc = mat3vec(this.R, H.cm);
+    this.t = [pc[0] - Rc[0], pc[1] - Rc[1], pc[2] - Rc[2]];
+  },
+  solvePose(obs, X, iters, faceScale) {
+    const {f, cx, cy} = this.K;
+    const delta = 0.02 * faceScale;   // Huber threshold in pixels
+    for (let it = 0; it < iters; it++) {
+      const A = new Float64Array(36), g = new Float64Array(6);
+      const R = this.R, t = this.t;
+      for (let l = 0; l < 729; l++) {
+        const X0 = X[3 * l], X1 = X[3 * l + 1], X2 = X[3 * l + 2];
+        const qx = R[0] * X0 + R[1] * X1 + R[2] * X2;
+        const qy = R[3] * X0 + R[4] * X1 + R[5] * X2;
+        const qz = R[6] * X0 + R[7] * X1 + R[8] * X2;
+        const xc = qx + t[0], yc = qy + t[1], z = Math.max(qz + t[2], 1e-6);
+        const ru = obs[2 * l] - (f * xc / z + cx), rv = obs[2 * l + 1] - (f * yc / z + cy);
+        const rn = Math.hypot(ru, rv);
+        const w = rn > delta ? delta / rn : 1;
+        // d(u,v)/dXc
+        const a0 = f / z, a2 = -f * xc / (z * z), b1 = f / z, b2 = -f * yc / (z * z);
+        // dXc/domega = -[q]x  -> rows: [0, qz, -qy], [-qz, 0, qx], [qy, -qx, 0]
+        const ju = [a0 * 0 + a2 * qy, a0 * qz + a2 * -qx, a0 * -qy + a2 * 0, a0, 0, a2];
+        const jv = [b1 * -qz + b2 * qy, b1 * 0 + b2 * -qx, b1 * qx + b2 * 0, 0, b1, b2];
+        for (let i = 0; i < 6; i++) {
+          g[i] += w * (ju[i] * ru + jv[i] * rv);
+          for (let j = i; j < 6; j++) A[i * 6 + j] += w * (ju[i] * ju[j] + jv[i] * jv[j]);
+        }
+      }
+      for (let i = 0; i < 6; i++) { for (let j = 0; j < i; j++) A[i * 6 + j] = A[j * 6 + i]; A[i * 7] *= 1.0001; A[i * 7] += 1e-9; }
+      const d = solveDense(A, g, 6);
+      if (!d) return false;
+      this.R = matmul3(rodrigues([d[0], d[1], d[2]]), this.R);
+      this.t = [this.t[0] + d[3], this.t[1] + d[4], this.t[2] + d[5]];
+      if (!(this.t[2] > 0) || !isFinite(this.t[2])) return false;
+    }
+    return true;
+  },
+  solveShape(obs, faceScale, withId) {
+    const {L, NE, NI, B, M} = H, Pfull = NE + NI, P = withId ? Pfull : NE;
+    const {f, cx, cy} = this.K, R = this.R, t = this.t;
+    const X = this.points();
+    // residuals in face units, rotated back into model space
+    const wv = new Float64Array(L * 3);
+    let zs = 0;
+    for (let l = 0; l < L; l++) {
+      const X0 = X[3 * l], X1 = X[3 * l + 1], X2 = X[3 * l + 2];
+      const xc = R[0] * X0 + R[1] * X1 + R[2] * X2 + t[0];
+      const yc = R[3] * X0 + R[4] * X1 + R[5] * X2 + t[1];
+      const z = Math.max(R[6] * X0 + R[7] * X1 + R[8] * X2 + t[2], 1e-6);
+      zs += z;
+      const ru = (obs[2 * l] - (f * xc / z + cx)) / faceScale;
+      const rv = (obs[2 * l + 1] - (f * yc / z + cy)) / faceScale;
+      wv[3 * l] = R[0] * ru + R[3] * rv; wv[3 * l + 1] = R[1] * ru + R[4] * rv; wv[3 * l + 2] = R[2] * ru + R[5] * rv;
+    }
+    const s = f / (zs / L) / faceScale;   // weak-perspective scale, face units
+    const g = new Float64Array(P);
+    const n = L * 3;
+    for (let p = 0; p < P; p++) {
+      let acc = 0; const o = p * n;
+      for (let i = 0; i < n; i++) acc += B[o + i] * wv[i];
+      g[p] = s * acc;
+    }
+    // H = s^2 * sum_l B_l^T (I - r r^T) B_l, from precomputed M_ij blocks
+    const r0 = R[6], r1 = R[7], r2 = R[8], s2 = s * s, PP = Pfull * Pfull;
+    const c00 = s2 * (1 - r0 * r0), c11 = s2 * (1 - r1 * r1), c22 = s2 * (1 - r2 * r2);
+    const c01 = -s2 * r0 * r1, c02 = -s2 * r0 * r2, c12 = -s2 * r1 * r2;
+    const A = new Float64Array(P * P);
+    for (let p = 0; p < P; p++) {
+      const rp = p * Pfull;
+      for (let q = p; q < P; q++) {
+        const pq = rp + q, qp = q * Pfull + p;
+        const v = c00 * M[pq] + c11 * M[PP + pq] + c22 * M[2 * PP + pq]
+          + c01 * (M[3 * PP + pq] + M[3 * PP + qp]) + c02 * (M[4 * PP + pq] + M[4 * PP + qp])
+          + c12 * (M[5 * PP + pq] + M[5 * PP + qp]);
+        A[p * P + q] = v; A[q * P + p] = v;
+      }
+    }
+    for (let p = 0; p < P; p++) {
+      const isE = p < NE, reg = isE ? EXPR_REG : ID_REG, cur = isE ? this.beta[p] : this.alpha[p - NE];
+      A[p * P + p] += reg + DAMP;
+      g[p] -= reg * cur;
+    }
+    const d = cg(A, g, P, 60);
+    for (let p = 0; p < P; p++) {
+      const dv = Math.max(-1.5, Math.min(1.5, d[p]));
+      if (p < NE) this.beta[p] = Math.max(-4, Math.min(4, this.beta[p] + dv));
+      else this.alpha[p - NE] = Math.max(-4, Math.min(4, this.alpha[p - NE] + dv));
+    }
+  },
+  step(obs, doExpr) {
+    const [x0, y0, x1, y1] = bbox(obs);
+    const faceScale = Math.max(Math.hypot(x1 - x0, y1 - y0), 1);
+    let iters = 3;
+    if (!this.R) { this.initPose(obs); iters = 15; }
+    if (!this.solvePose(obs, this.points(), iters, faceScale)) { this.reset(); return false; }
+    if (doExpr) {
+      const calibrating = this.calib < CALIB_FRAMES;
+      this.solveShape(obs, faceScale, calibrating);
+      if (calibrating) {
+        this.calib++;
+        if (this.calib % 2 === 0 || this.calib === CALIB_FRAMES) hooks.onIdentity?.();
+      }
+      this.solvePose(obs, this.points(), 2, faceScale);
+    }
+    return true;
+  },
+  rms(obs) {
+    const {f, cx, cy} = this.K, R = this.R, t = this.t, X = this.points();
+    let s = 0;
+    for (let l = 0; l < 729; l++) {
+      const p = mat3vec(R, [X[3 * l], X[3 * l + 1], X[3 * l + 2]]);
+      const z = p[2] + t[2];
+      const du = obs[2 * l] - (f * (p[0] + t[0]) / z + cx), dv = obs[2 * l + 1] - (f * (p[1] + t[1]) / z + cy);
+      s += du * du + dv * dv;
+    }
+    return Math.sqrt(s / 729);
+  },
+};
+
+// small linear algebra helpers
+function mat3vec(R, v) { return [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]]; }
+function matmul3(a, b) {
+  const o = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return o;
+}
+function rodrigues(w) {
+  const th = Math.hypot(w[0], w[1], w[2]);
+  if (th < 1e-12) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const k = [w[0] / th, w[1] / th, w[2] / th], s = Math.sin(th), c = 1 - Math.cos(th);
+  const K = [0, -k[2], k[1], k[2], 0, -k[0], -k[1], k[0], 0];
+  const K2 = matmul3(K, K);
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (i % 4 === 0 ? 1 : 0) + s * K[i] + c * K2[i]);
+}
+function solveDense(A, b, n) {
+  const M = Float64Array.from(A), x = Float64Array.from(b);
+  for (let i = 0; i < n; i++) {
+    let piv = i;
+    for (let r = i + 1; r < n; r++) if (Math.abs(M[r * n + i]) > Math.abs(M[piv * n + i])) piv = r;
+    if (Math.abs(M[piv * n + i]) < 1e-15) return null;
+    if (piv !== i) {
+      for (let c = 0; c < n; c++) { const tmp = M[i * n + c]; M[i * n + c] = M[piv * n + c]; M[piv * n + c] = tmp; }
+      const tmp = x[i]; x[i] = x[piv]; x[piv] = tmp;
+    }
+    for (let r = i + 1; r < n; r++) {
+      const fct = M[r * n + i] / M[i * n + i];
+      if (!fct) continue;
+      for (let c = i; c < n; c++) M[r * n + c] -= fct * M[i * n + c];
+      x[r] -= fct * x[i];
+    }
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let s = x[i];
+    for (let c = i + 1; c < n; c++) s -= M[i * n + c] * x[c];
+    x[i] = s / M[i * n + i];
+  }
+  return x;
+}
+function cg(A, b, n, iters) {   // Jacobi-preconditioned conjugate gradient
+  const x = new Float64Array(n), r = Float64Array.from(b), z = new Float64Array(n), p = new Float64Array(n), Ap = new Float64Array(n);
+  const dinv = new Float64Array(n);
+  for (let i = 0; i < n; i++) dinv[i] = 1 / A[i * n + i];
+  for (let i = 0; i < n; i++) { z[i] = r[i] * dinv[i]; p[i] = z[i]; }
+  let rz = 0; for (let i = 0; i < n; i++) rz += r[i] * z[i];
+  const tol = 1e-10 * Math.max(rz, 1e-30);
+  for (let k = 0; k < iters; k++) {
+    for (let i = 0; i < n; i++) { let s = 0; const o = i * n; for (let j = 0; j < n; j++) s += A[o + j] * p[j]; Ap[i] = s; }
+    let pAp = 0; for (let i = 0; i < n; i++) pAp += p[i] * Ap[i];
+    if (!(pAp > 0)) break;
+    const al = rz / pAp;
+    for (let i = 0; i < n; i++) { x[i] += al * p[i]; r[i] -= al * Ap[i]; }
+    let rz2 = 0; for (let i = 0; i < n; i++) { z[i] = r[i] * dinv[i]; rz2 += r[i] * z[i]; }
+    if (rz2 < tol) break;
+    const be = rz2 / rz; rz = rz2;
+    for (let i = 0; i < n; i++) p[i] = z[i] + be * p[i];
+  }
+  return x;
+}
+function eulerDeg(R) {
+  // flip camera axes (x right, y down, z fwd) to (x right, y up, z back)
+  const r = [R[0], R[1], R[2], -R[3], -R[4], -R[5], -R[6], -R[7], -R[8]];
+  const sy = Math.hypot(r[0], r[3]);
+  return {yaw: (Math.atan2(-r[6], sy) * 180) / Math.PI, pitch: (Math.atan2(r[7], r[8]) * 180) / Math.PI,
+          roll: (Math.atan2(r[3], r[0]) * 180) / Math.PI};
+}
+
+// Rotation <-> unit quaternion [w, x, y, z]. Smoothing rotations as axis-angle
+// breaks for a face looking at the camera (a ~180 deg rotation): the vector
+// flips sign between frames and averaging it spins the head around.
+function rotToQuat(R) {
+  const t = R[0] + R[4] + R[8];
+  let w, x, y, z;
+  if (t > 0) { const s = Math.sqrt(t + 1) * 2; w = s / 4; x = (R[7] - R[5]) / s; y = (R[2] - R[6]) / s; z = (R[3] - R[1]) / s; }
+  else if (R[0] > R[4] && R[0] > R[8]) { const s = Math.sqrt(1 + R[0] - R[4] - R[8]) * 2; w = (R[7] - R[5]) / s; x = s / 4; y = (R[1] + R[3]) / s; z = (R[2] + R[6]) / s; }
+  else if (R[4] > R[8]) { const s = Math.sqrt(1 + R[4] - R[0] - R[8]) * 2; w = (R[2] - R[6]) / s; x = (R[1] + R[3]) / s; y = s / 4; z = (R[5] + R[7]) / s; }
+  else { const s = Math.sqrt(1 + R[8] - R[0] - R[4]) * 2; w = (R[3] - R[1]) / s; x = (R[2] + R[6]) / s; y = (R[5] + R[7]) / s; z = s / 4; }
+  return [w, x, y, z];
+}
+function quatToRot([w, x, y, z]) {
+  const n = Math.hypot(w, x, y, z) || 1; w /= n; x /= n; y /= n; z /= n;
+  return [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+          2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+          2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+}
+function quatToVec([w, x, y, z]) {   // stable axis-angle (for sending)
+  const s = Math.hypot(x, y, z);
+  if (s < 1e-12) return [0, 0, 0];
+  const a = 2 * Math.atan2(s, w);
+  return [x / s * a, y / s * a, z / s * a];
+}
+class RotSmoother {
+  constructor(minCutoff, beta) { this.f = new OneEuro(minCutoff, beta); this.prev = null; }
+  reset() { this.f.reset(); this.prev = null; }
+  filter(R, dt) {
+    let q = rotToQuat(R);
+    if (this.prev && q[0] * this.prev[0] + q[1] * this.prev[1] + q[2] * this.prev[2] + q[3] * this.prev[3] < 0) q = q.map((v) => -v);
+    const out = Array.from(this.f.filter(q, dt));
+    const n = Math.hypot(...out); this.prev = out.map((v) => v / n);
+    return quatToRot(this.prev);
+  }
+}
+
+class OneEuro {   // smooth when still, responsive when moving
+  constructor(minCutoff, beta) { this.mc = minCutoff; this.beta = beta; this.x = null; }
+  reset() { this.x = null; }
+  static a(cut, dt) { const tau = 1 / (2 * Math.PI * cut); return 1 / (1 + tau / dt); }
+  filter(x, dt) {
+    if (!this.x) { this.x = Float64Array.from(x); this.dx = new Float64Array(x.length); return this.x; }
+    dt = Math.max(dt, 1e-3);
+    const ad = OneEuro.a(1, dt);
+    for (let i = 0; i < x.length; i++) {
+      const dx = (x[i] - this.x[i]) / dt;
+      this.dx[i] = ad * dx + (1 - ad) * this.dx[i];
+      const a = OneEuro.a(this.mc + this.beta * Math.abs(this.dx[i]), dt);
+      this.x[i] = a * x[i] + (1 - a) * this.x[i];
+    }
+    return this.x;
+  }
+}
+
+
+// OpenXR blendshapes (68) from GNM expression coefficients, for sending
+export const mapper = {
+  m: null, names: null, inDim: 0,
+  async load(buf, namesJson) {
+    this.m = await loadAndCompile(new Uint8Array(buf), {accelerator: 'wasm'});
+    const n = JSON.parse(namesJson); this.names = n.names; this.inDim = n.input_dimension;
+  },
+  async blendshapes(expr) {
+    const x = new Float32Array(this.inDim);
+    for (let i = 0; i < expr.length && i < x.length; i++) x[i] = expr[i];
+    const input = new Tensor(x, [1, this.inDim]);
+    const outs = await this.m.run([input]);
+    input.delete();
+    const w = await outs[0].moveTo('wasm');
+    const y = w.toTypedArray().slice();
+    w.delete(); outs[0].delete?.();
+    const bs = {};
+    this.names.forEach((n, i) => { bs[n] = Math.round(Math.max(0, Math.min(1, y[i])) * 1e4) / 1e4; });
+    return bs;
+  },
+};
+
+export {H, fit, tracker, squareRoi, initModel, setupHead, eulerDeg, rotToQuat as faceRotToQuat, quatToVec, OneEuro as FaceOneEuro, RotSmoother, bbox, mat3vec, matmul3, rodrigues};
+export const backend = () => backendName;

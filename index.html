@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="darkreader-lock">
+<title>GNM Full Tracker</title>
+<script>
+  // Cross-origin isolation (needed for multi-threaded inference) via a
+  // service worker, because GitHub Pages can't send the headers itself.
+  (function () {
+    if (self.crossOriginIsolated || !('serviceWorker' in navigator)) return;
+    if (!window.isSecureContext) return;
+    const KEY = 'coi-reloaded';
+    navigator.serviceWorker.register('coi-sw.js').then((reg) => {
+      if (sessionStorage.getItem(KEY)) return;  // avoid reload loops
+      const reload = () => { sessionStorage.setItem(KEY, '1'); location.reload(); };
+      if (reg.active && navigator.serviceWorker.controller) reload();
+      else navigator.serviceWorker.addEventListener('controllerchange', reload);
+    }).catch(() => {});
+  })();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%225.5%22 r=%223.2%22 fill=%22%232f5bd8%22/%3E%3Cpath d=%22M16 10v10M8 13l8-2 8 2M11 29l5-9 5 9%22 fill=%22none%22 stroke=%22%232f5bd8%22 stroke-width=%222.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light only;
+    --bg: #f3f6fb; --panel: #ffffff; --card: #f7f9fc; --line: #dde4ee; --text: #172033;
+    --dim: #6b768a; --accent: #2f5bd8; --accent-soft: #e7eefc; --bad: #d64545;
+    --head-bg: radial-gradient(ellipse at 50% 42%, #f8fbff 0%, #e6eef8 75%);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  /* slim top bar: title + controls */
+  header { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; padding: 7px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+  header h1 { margin: 0 6px 0 2px; font-size: 15px; font-weight: 700; letter-spacing: -.2px; white-space: nowrap; }
+  header h1 small { font-weight: 500; color: var(--dim); font-size: 12px; margin-left: 4px; }
+  button, select { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 4px 9px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { border-color: #b9c6da; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  label.tog { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px;
+    border: 1px solid var(--line); background: var(--card); cursor: pointer; user-select: none; color: #3b4760; }
+  label.tog:has(input:checked) { background: var(--accent-soft); border-color: #c4d3f5; color: var(--accent); }
+  label.tog input { position: absolute; opacity: 0; pointer-events: none; }
+  label.tog { position: relative; }
+  .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+  .grow { flex: 1; }
+  main { padding: 10px 12px 16px; }
+  /* work area: stage gets the space, panel is slim and collapsible */
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 10px; align-items: start; }
+  .work.nopanel { grid-template-columns: minmax(0, 1fr); }
+  .work.nopanel #panel { display: none; }
+  #stage { display: grid; grid-template-columns: 1fr 1fr; position: relative; background: #0d1117;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(20,40,80,.06);
+    width: min(100%, calc(2 * var(--arn, 1.7778) * 86vh)); margin: 0 auto; justify-self: center; }
+  #stage.nopanel { grid-template-columns: 1fr; width: min(100%, calc(var(--arn, 1.7778) * 86vh)); }
+  .pane { position: relative; aspect-ratio: var(--ar, 16/9); overflow: hidden; }
+  #videoPane video, #videoPane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #videoPane video { opacity: 0; }  /* the analysed frame is drawn on #frameCanvas instead */
+  .mirror { transform: scaleX(-1); }
+  #glCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+  #panelPane { background: var(--head-bg); cursor: grab; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
+  #panelPane.dragging { cursor: grabbing; }
+  #stage.nopanel #panelPane { display: none; }
+  .hud { position: absolute; left: 8px; top: 6px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; white-space: pre; }
+  .panelLabel { position: absolute; right: 10px; bottom: 6px; color: #8a97ad; font-size: 11px; }
+  .info { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; gap: 12px; flex-wrap: wrap; padding: 4px 8px;
+    font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8eef8; text-shadow: 0 1px 2px #000;
+    background: linear-gradient(transparent, rgba(0,0,0,.45)); pointer-events: none; }
+  .info b { font-weight: 600; color: #fff; }
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; background: rgba(243,246,251,.94); z-index: 5; text-align: center; padding: 20px; }
+  #overlay.hidden { display: none; }
+  .progress { width: min(380px, 80%); height: 6px; background: #dfe6f1; border-radius: 6px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  #loadText { color: var(--dim); font-size: 12px; min-height: 1.4em; }
+  #err { color: var(--bad); max-width: 640px; white-space: pre-wrap; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); }
+  .pill.ok { color: #0b5a2a; background: #d8f5e2; border-color: #aee4c1; }
+  .pill.wait { color: #7a4b00; background: #fff1d6; border-color: #f4d79c; }
+  #bsBox { display: none; margin-top: 8px; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim);
+    columns: 5 160px; column-gap: 14px; }
+  #bsBox.on { display: block; }
+  #bsBox div { display: flex; gap: 6px; align-items: center; break-inside: avoid; }
+  #bsBox i { display: inline-block; height: 5px; background: var(--accent); border-radius: 3px; }
+  code { color: var(--text); background: var(--accent-soft); padding: 0 4px; border-radius: 4px; }
+  details { margin-top: 8px; color: var(--dim); font-size: 12.5px; }
+  details summary { cursor: pointer; color: #3b4760; }
+  /* outputs menu */
+  #outMenu { position: absolute; right: 10px; top: 44px; width: 490px; max-height: calc(100vh - 60px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: 0 8px 28px rgba(20,40,80,.16); padding: 10px 12px; z-index: 30; }
+  #outMenu[hidden], #stlMenu[hidden] { display: none; }
+  #stlMenu { position: absolute; left: 560px; top: 44px; width: 360px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: 0 8px 28px rgba(20,40,80,.16); padding: 10px 12px; z-index: 30; }
+  #stlMenu .ofields select { width: 190px; }
+  .otitle { font-weight: 650; margin-bottom: 6px; }
+  .odim { color: var(--dim); font-weight: 400; font-size: 11.5px; }
+  .ogroup { border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 6px 8px; margin-bottom: 6px; }
+  .ohead { display: flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+  .ohead input, .ochk input { accent-color: var(--accent); }
+  .ofields { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 5px; }
+  .ofields input:not([type=checkbox]), .ofields select { font: 12px ui-monospace, Menlo, monospace; padding: 3px 6px; border: 1px solid var(--line);
+    border-radius: 6px; background: #fff; color: var(--text); width: 110px; }
+  .ofields input.oport { width: 70px; } .ofields input.osub { width: 116px; } .ofields select { width: 150px; }
+  .ogroup:has(.ohead input:not(:checked)) .ofields { opacity: .45; }
+  .ochk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #3b4760; cursor: pointer; }
+  .orow { display: flex; gap: 12px; align-items: center; font-size: 12px; color: #3b4760; }
+  .ostatus { font: 11.5px/1.5 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; margin-top: 4px; }
+  .ostatus.ok { color: #0b5a2a; }
+  /* manipulation panel */
+  #panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column;
+    max-height: 86vh; min-height: 240px; overflow: hidden; box-shadow: 0 1px 3px rgba(20,40,80,.06); }
+  .ptitle { display: none; }
+  .ptabs { display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); background: var(--card); }
+  .ptab { flex: 1; white-space: nowrap; border: 0; border-radius: 7px 7px 0 0; background: none; padding: 6px 2px;
+    color: var(--dim); position: relative; font-size: 12.5px; }
+  .ptab.sel { color: var(--accent); background: var(--panel); box-shadow: 0 -1px 0 var(--line) inset; font-weight: 600; }
+  .ptab.active-mode::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .pcount { font: 10px ui-monospace, Menlo, monospace; color: var(--accent); background: var(--accent-soft); border-radius: 99px; padding: 0 5px; margin-left: 2px; }
+  .pbody { overflow-y: auto; padding: 8px 9px; flex: 1; }
+  .phead { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .pseg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .pseg button { border: 0; background: none; padding: 3px 8px; border-radius: 6px; color: var(--dim); font-size: 12px; }
+  .pseg button.sel { background: var(--accent); color: #fff; font-weight: 600; }
+  .preset { padding: 3px 8px; font-size: 12px; }
+  .phelp { color: var(--dim); font-size: 11.5px; margin: 2px 1px 8px; }
+  .pcard { border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; margin-bottom: 8px; background: var(--card); }
+  .pgroup { font-weight: 650; font-size: 12.5px; margin: 1px 0 3px; }
+  .prow { display: grid; grid-template-columns: minmax(0, 1fr) 96px 44px; align-items: center; gap: 6px; padding: 1px 0; font-size: 12px; }
+  .prow label { color: #3b4760; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow input[type=range] { width: 100%; -webkit-appearance: none; appearance: none; height: 3px; border-radius: 3px; background: #d7dfeb; outline: none; }
+  .prow input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 2px solid #9fb0cc; cursor: pointer; }
+  .prow input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #9fb0cc; cursor: pointer; }
+  .prow:has(output.on) input[type=range]::-webkit-slider-thumb { background: var(--accent); border-color: var(--accent); }
+  .prow:has(output.on) input[type=range]::-moz-range-thumb { background: var(--accent); border-color: var(--accent); }
+  .prow input[type=checkbox] { accent-color: var(--accent); justify-self: start; }
+  .prow output { font: 11px ui-monospace, Menlo, monospace; color: #9aa5b8; text-align: right; }
+  .prow output.on { color: var(--accent); font-weight: 600; }
+  .pnote { grid-column: 1 / 4; font-size: 11px; color: var(--dim); margin-top: -2px; }
+  .pfoot { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; background: var(--card); }
+  @media (max-width: 1000px) { .work { grid-template-columns: 1fr; } #panel { max-height: none; } #stage { grid-template-columns: 1fr; width: min(100%, calc(var(--arn, 1.7778) * 60vh)); } }
+  .pselect { width: 100%; margin-bottom: 6px; }
+  #confBox { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font: 11px ui-monospace, Menlo, monospace; color: var(--dim); }
+  #confBox i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #c9d2e0; margin-right: 3px; }
+  #confBox i.on { background: #2fb36a; } #confBox i.mid { background: #e9a23b; }
+  #fileInput { display: none; }
+  .osect { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--dim); margin: 8px 2px 4px; }
+  #btnFaceView { position: absolute; right: 10px; top: 8px; z-index: 3; font-size: 12px; padding: 3px 9px; background: rgba(255,255,255,.85); }
+</style>
+</head>
+<body>
+<header>
+  <h1>GNM Full Tracker<small>· face + body · runs in your browser</small></h1>
+  <button id="btnCam" class="primary" disabled>Start webcam</button>
+  <button id="btnFile" disabled title="Track a video file from your computer (nothing is uploaded)">Open video…</button>
+  <input type="file" id="fileInput" accept="video/*">
+  <select id="camSelect" title="Camera" hidden></select>
+  <span class="sep"></span>
+  <label class="tog"><input type="checkbox" id="tLandmarks" checked> Points</label>
+  <label class="tog"><input type="checkbox" id="tMesh"> Mesh on body</label>
+  <label class="tog"><input type="checkbox" id="tPanel" checked> 3D body</label>
+  <label class="tog"><input type="checkbox" id="tMirror" checked> Mirror</label>
+  <label class="tog" title="Track your face too: expressions and head pose on the body (the GNM Face Tracker)"><input type="checkbox" id="tFace" checked> Face</label>
+  <label class="tog" title="Also track both hands and all fingers (a second model; a little slower)"><input type="checkbox" id="tHands"> Fingers</label>
+  <label class="tog" title="Keep the legs straight (e.g. sitting at a desk with the legs out of view)"><input type="checkbox" id="tLockLegs"> Lock legs</label>
+  <label class="tog"><input type="checkbox" id="tSide" checked> Controls</label>
+  <select id="modelSelect" title="Pose model: Full is more accurate, Lite is faster">
+    <option value="full">Pose: Full</option><option value="lite">Pose: Lite</option></select>
+  <span class="sep"></span>
+  <button id="btnCalib" disabled title="Look straight at the camera with a neutral face">Recalibrate face</button>
+  <button id="btnShot" disabled title="Save image">Save</button>
+  <button id="btnSTL" title="Export the body as an STL file for 3D printing">STL ▾</button>
+  <div id="stlMenu" hidden>
+    <div class="otitle">Export for 3D printing <span class="odim">— the body as shown now</span></div>
+    <div class="ogroup"><div class="ofields" style="margin-top:0">
+      <span class="odim" style="width:70px">Height</span><input id="stlHeight" type="number" value="150" min="20" max="2000" class="oport"> <span class="odim">mm</span></div>
+      <div class="ofields"><span class="odim" style="width:70px">Base</span>
+        <select id="stlBase"><option value="disc">Round base under the feet</option><option value="none">No base</option></select></div>
+      <div class="ofields"><span class="odim" style="width:70px">Eyes</span>
+        <select id="stlEyes"><option value="merged">Eyeballs merged in</option><option value="sockets">Closed sockets</option></select></div>
+    </div>
+    <button id="stlGo" class="primary">Download STL</button>
+    <div id="stlStatus" class="ostatus">One closed solid, upright (Z up), in millimetres, with the facial expression. Tick Freeze pose first to export a tracked pose.</div>
+  </div>
+  <span class="grow"></span>
+  <label class="tog" title="Stream the face and body to the relay, which sends them on as Live Link Face / VMC / OSC / UDP"><input type="checkbox" id="tSend"> Send to apps</label>
+  <span id="sendStatus" class="pill off">off</span>
+  <button id="btnOut" title="Choose where the face and body data go (Unreal Live Link, VMC, OSC, UDP)">Outputs ▾</button>
+  <div id="outMenu" hidden>
+    <div class="otitle">Outputs <span class="odim">— sent by the relay (<a href="relay/gnm_tracker_relay.py" download>gnm_tracker_relay.py</a>)</span></div>
+    <div class="osect">Face</div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="livelink.on"> Unreal Live Link Face <span class="odim">UDP · 61 ARKit channels</span></label>
+      <div class="ofields"><input data-k="livelink.host" placeholder="host"><input data-k="livelink.port" type="number" class="oport">
+        <input data-k="livelink.subject" placeholder="subject" class="osub"><input data-k="livelink.fps" type="number" class="oport" title="packets per second"><span class="odim">fps</span></div>
+    </div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="feature.on"> ARKit OSC <span class="odim">e.g. Max/MSP · 61 channels</span></label>
+      <div class="ofields"><input data-k="feature.host" placeholder="host"><input data-k="feature.port" type="number" class="oport">
+        <select data-k="feature.style"><option value="max">/feature Name value</option><option value="channels">/prefix/Name value</option></select>
+        <input data-k="feature.prefix" placeholder="/feature" class="osub" title="OSC address (or prefix)"></div>
+    </div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="osc.on"> FaceOSC / GNM OSC <span class="odim">68 GNM blendshapes</span></label>
+      <div class="ofields"><input data-k="osc.host" placeholder="host"><input data-k="osc.port" type="number" class="oport">
+        <label class="ochk"><input type="checkbox" data-k="osc.faceosc"> FaceOSC addresses</label>
+        <label class="ochk"><input type="checkbox" data-k="osc.gnm"> /gnm/…</label></div>
+    </div>
+    <div class="ogroup orow">
+      <span>Flip head rotation:</span>
+      <label class="ochk"><input type="checkbox" data-k="invert.yaw"> yaw</label>
+      <label class="ochk"><input type="checkbox" data-k="invert.pitch"> pitch</label>
+      <label class="ochk"><input type="checkbox" data-k="invert.roll"> roll</label>
+    </div>
+    <div class="osect">Body</div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="vmc.on"> VMC protocol <span class="odim">OSC · humanoid bones (Unity, Unreal VMC4UE, Blender, Warudo…)</span></label>
+      <div class="ofields"><input data-k="vmc.host" placeholder="host"><input data-k="vmc.port" type="number" class="oport">
+        <label class="ochk"><input type="checkbox" data-k="vmc.fingers"> fingers</label>
+        <label class="ochk" title="Move the hips with your position in the camera picture"><input type="checkbox" data-k="vmc.root"> root motion</label></div>
+    </div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="body.on"> Body OSC <span class="odim">e.g. Max/MSP, TouchDesigner</span></label>
+      <div class="ofields"><input data-k="body.host" placeholder="host"><input data-k="body.port" type="number" class="oport">
+        <input data-k="body.prefix" placeholder="/body" class="osub" title="OSC address prefix"></div>
+      <div class="ofields">
+        <label class="ochk"><input type="checkbox" data-k="body.rot"> joint rotations</label>
+        <label class="ochk"><input type="checkbox" data-k="body.euler"> euler °</label>
+        <label class="ochk"><input type="checkbox" data-k="body.pos"> joint positions</label>
+        <label class="ochk"><input type="checkbox" data-k="body.landmarks"> landmarks</label></div>
+    </div>
+    <div class="osect">Both</div>
+    <div class="ogroup">
+      <label class="ohead"><input type="checkbox" data-k="udp.on"> JSON over UDP <span class="odim">one packet per message</span></label>
+      <div class="ofields"><input data-k="udp.host" placeholder="host"><input data-k="udp.port" type="number" class="oport">
+        <label class="ochk"><input type="checkbox" data-k="udp.face"> face</label><label class="ochk"><input type="checkbox" data-k="udp.body"> body</label></div>
+    </div>
+    <div class="ogroup orow">
+      <span>Rate:</span><span class="ofields" style="margin:0"><input data-k="rate.fps" type="number" class="oport"></span><span class="odim">messages per second (max)</span>
+    </div>
+    <div id="outStatus" class="ostatus">Start the relay and tick Send to apps to apply.</div>
+  </div>
+</header>
+<main>
+  <div class="work" id="work">
+  <div id="stage">
+    <div class="pane" id="videoPane">
+      <video id="video" playsinline muted></video>
+      <canvas id="frameCanvas"></canvas>
+      <canvas id="lmCanvas"></canvas>
+      <div class="hud" id="hud"></div>
+      <div class="info">
+      <span>Speed: <b id="iFps">–</b></span>
+      <span>Pose: <b id="iLm">–</b></span>
+      <span>Face: <b id="iFace">loading…</b></span>
+      <span>Hands: <b id="iHands">–</b></span>
+      <span>Runs on: <b id="iBackend">–</b></span>
+    </div>
+    </div>
+    <div class="pane" id="panelPane">
+      <button id="btnFaceView" title="Zoom in on the face (key H)">Face close-up</button>
+      <div class="panelLabel">drag to rotate · scroll to zoom · double-click to reset</div>
+    </div>
+    <canvas id="glCanvas"></canvas>
+    <div id="overlay">
+      <div id="loadTitle" style="font-size:16px;font-weight:600">Loading models…</div>
+      <div class="progress"><div id="loadBar"></div></div>
+      <div id="loadText"></div>
+      <div id="err"></div>
+    </div>
+  </div>
+  <aside id="panel">
+    <div class="ptitle">Manipulate the face and body</div>
+    <div class="ptabs"></div>
+    <div class="pbody"></div>
+    <div class="pfoot"><button id="pResetAll">Reset all</button><span>Double-click a slider to reset it</span></div>
+  </aside>
+  </div>
+  <div id="confBox"></div>
+
+  <details id="sendHelp">
+    <summary>Send to other apps (Unreal Live Link Face / VMC / OSC / UDP)</summary>
+    <p>Web pages can't send OSC or UDP themselves, so a small relay program on your computer passes the data on.
+    Download <a href="relay/gnm_tracker_relay.py" download>gnm_tracker_relay.py</a> (only Python 3 needed) and run it:</p>
+    <p><code>python3 gnm_tracker_relay.py</code></p>
+    <p>Then tick <b>Send to apps</b>. One relay sends both the face and the body:</p>
+    <p><b>Face</b> — exactly like the GNM Face Tracker: <b>Unreal Live Link Face</b> (61 ARKit channels, 30 fps, to
+    <code>127.0.0.1:11111</code> as subject <code>MaxRandomFace</code>, the same as the Random Face Glitch Max patch),
+    <b>ARKit OSC</b> <code>/feature &lt;Name&gt; &lt;value&gt;</code> to port 8339 for Max/MSP, and FaceOSC / GNM OSC to port 8338.</p>
+    <p><b>Body</b> — exactly like the GNM Body Tracker: <b>VMC protocol</b> to <code>127.0.0.1:39539</code> (Unity, Unreal VMC4UE,
+    Blender, Warudo…) and Body OSC to port 8340 (<code>/body/joint/&lt;joint&gt; w x y z</code>, …).</p>
+    <p>In Unreal you can drive a character's face with Live Link Face and its body with VMC at the same time.
+    Run <code>python3 gnm_tracker_relay.py --help</code> for all options. If your browser asks whether this page may access devices on
+    your local network, allow it: that's the connection to the relay.</p>
+  </details>
+
+  <details>
+    <summary>How it works</summary>
+    <p>This combines the GNM Body Tracker and the GNM Face Tracker. Each frame, Google's MediaPipe Pose Landmarker finds 33 body points in 3D
+    (and, with <i>Fingers</i>, the Hand Landmarker finds 21 points per hand). They are
+    turned into the joint rotations of Google's GNM Body model: hips, spine, neck and head,
+    shoulders, arms, elbows, hands and fingers, legs, knees and feet. GNM Body's
+    swing-twist rig keeps the forearms and legs from twisting like candy wrappers.</p>
+    <p>With <i>Face</i> on, GNM's face landmark model (729 points, LiteRT.js) runs on a crop around your head (found from the body
+    points), and the GNM Head model is fitted to it, as in the GNM Face Tracker. GNM Body's face uses exactly the same 383 expression
+    components as GNM Head, so the tracked expression goes straight onto the body, and the fitted head pose replaces the rough one
+    from the body points. Look at the camera with a neutral face for the first couple of seconds while it learns your face.</p>
+    <p>Everything runs in your browser; no video leaves your computer. The first visit downloads
+    about 100&nbsp;MB (the face models are about 70&nbsp;MB and load in the background); after that your browser caches it. GNM and MediaPipe are © Google, Apache 2.0.</p>
+  </details>
+</main>
+<script type="module" src="app.js?v=1.0.0"></script>
+</body>
+</html>
