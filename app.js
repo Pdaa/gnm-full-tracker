@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -1265,6 +1265,7 @@ const orbit = {
     const unitsPerPx = () => 3.1 / this.zoom / (1.4 * el.clientHeight);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;   // let buttons on the view (Face close-up) get their click
       el.focus({preventScroll: true}); el.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom0 = this.zoom; mode = 'pinch'; }
@@ -1283,7 +1284,7 @@ const orbit = {
     const up = (e) => { pts.delete(e.pointerId); if (pts.size === 0) { mode = null; el.classList.remove('dragging'); } else if (pts.size === 1) { const [p] = [...pts.values()]; lastX = p[0]; lastY = p[1]; mode = 'rotate'; } };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     el.addEventListener('wheel', (e) => { e.preventDefault(); const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY; this.zoomBy(Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015))); }, {passive: false});
-    el.addEventListener('dblclick', () => this.reset());
+    el.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) this.reset(); });
     el.addEventListener('keydown', (e) => {
       const step = e.altKey ? 2 : 10, u = 3.1 / this.zoom * 0.04, k = e.key;
       if (k === 'ArrowLeft') { if (e.shiftKey) this.panX -= u; else this.yaw -= step; }
