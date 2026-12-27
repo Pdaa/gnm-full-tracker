@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -90,13 +90,14 @@ function setupBody(b) {
   retarget = new Retargeter(body, M.bind);
   // per-vertex material: 0 skin, 1 eye
   M.col = new Float32Array(V);
-  for (const [part, c] of [['eye_interiors', 1], ['irises', 2], ['pupils', 3]]) {   // 1 white of the eye, 2 iris, 3 pupil
+  // 1 white of the eye, 2 iris, 3 pupil, 4 teeth, 5 gums, 6 tongue, 7 inside of the mouth
+  for (const [part, c] of [['eye_interiors', 1], ['irises', 2], ['pupils', 3], ['teeth', 4], ['gums', 5], ['tongue', 6], ['mouth_sock', 7]]) {
     const [o, n] = meta.parts[part] || [0, 0];
     for (let t = o; t < o + n; t++) M.col[M.partTris[t]] = c;
   }
   // drawn triangles: skin + eye interiors (corneas are clear, teeth/tongue hidden in the closed mouth)
   const ids = [];
-  for (const p of ['skin', 'eye_interiors']) { const [o, n] = meta.parts[p]; for (let t = o; t < o + n; t++) ids.push(M.partTris[t]); }
+  for (const p of ['skin', 'eye_interiors', 'upper_teeth_and_gums', 'lower_teeth_and_gums', 'tongue']) { const [o, n] = meta.parts[p]; for (let t = o; t < o + n; t++) ids.push(M.partTris[t]); }
   M.drawTris = Uint32Array.from(ids);
 }
 function partTris(name) { const [o, n] = M.meta.parts[name]; return M.partTris.subarray(o, o + n); }
@@ -222,7 +223,9 @@ void main() {
   float d = max(dot(n, L), 0.0), d2 = max(dot(n, L2), 0.0);
   float rim = pow(1.0 - max(dot(n, toCam), 0.0), 2.5);
   float spec = pow(max(dot(reflect(-L, n), toCam), 0.0), 24.0);
-  vec3 base = vCol > 2.5 ? vec3(0.04, 0.05, 0.07) : vCol > 1.5 ? vec3(0.22, 0.33, 0.48) : vCol > 0.5 ? vec3(0.93, 0.95, 0.98) : uColor;
+  vec3 base = vCol > 6.5 ? vec3(0.42, 0.16, 0.18) : vCol > 5.5 ? vec3(0.86, 0.45, 0.47) : vCol > 4.5 ? vec3(0.90, 0.56, 0.58)
+    : vCol > 3.5 ? vec3(0.97, 0.95, 0.88) : vCol > 2.5 ? vec3(0.04, 0.05, 0.07) : vCol > 1.5 ? vec3(0.22, 0.33, 0.48)
+    : vCol > 0.5 ? vec3(0.93, 0.95, 0.98) : uColor;
   vec3 c = base * (0.20 + 0.72 * d + 0.22 * d2) + 0.10 * spec + 0.28 * rim * vec3(0.88, 0.95, 1.0);
   o = vec4(c * uAlpha, uAlpha);
 }`;
