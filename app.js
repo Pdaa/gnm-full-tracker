@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -187,7 +187,8 @@ uniform highp sampler2D uBasis;   // GNM Head expression basis, RGBA8_SNORM, tex
 uniform highp sampler2D uCoef;    // R32F, coef[k] (already * scale * 127)
 uniform int uNumExpr, uVH;
 uniform mat3 uR; uniform vec3 uT; uniform mat4 uProj;
-out vec3 vPos; flat out float vCol;
+out vec3 vPos; out vec3 vBase;   // material colour, blended across triangles (no sawtooth at part edges)
+uniform vec3 uColor;
 vec3 xf(float fi, vec3 p) {
   int i = int(fi + 0.5); vec4 q = vec4(p, 1.0);
   return vec3(dot(texelFetch(uBones, ivec2(0, i), 0), q), dot(texelFetch(uBones, ivec2(1, i), 0), q), dot(texelFetch(uBones, ivec2(2, i), 0), q));
@@ -206,12 +207,16 @@ void main() {
   vec3 p = aW0.x * xf(aI0.x, b) + aW0.y * xf(aI0.y, b) + aW0.z * xf(aI0.z, b) + aW0.w * xf(aI0.w, b);
   if (aW1.x > 0.0) p += aW1.x * xf(aI1.x, b) + aW1.y * xf(aI1.y, b) + aW1.z * xf(aI1.z, b) + aW1.w * xf(aI1.w, b);
   vec3 q = uR * p + uT;
-  vPos = q; vCol = aCol;
+  vPos = q;
+  float vCol = aCol;
+  vBase = vCol > 6.5 ? vec3(0.42, 0.16, 0.18) : vCol > 5.5 ? vec3(0.86, 0.45, 0.47) : vCol > 4.5 ? vec3(0.90, 0.56, 0.58)
+    : vCol > 3.5 ? vec3(0.97, 0.95, 0.88) : vCol > 2.5 ? vec3(0.04, 0.05, 0.07) : vCol > 1.5 ? vec3(0.22, 0.33, 0.48)
+    : vCol > 0.5 ? vec3(0.93, 0.95, 0.98) : uColor;
   gl_Position = uProj * vec4(q, 1.0);
 }`;
 const FS = `#version 300 es
 precision highp float;
-in vec3 vPos; flat in float vCol;
+in vec3 vPos; in vec3 vBase;
 uniform vec3 uColor; uniform float uAlpha;
 out vec4 o;
 void main() {
@@ -223,9 +228,7 @@ void main() {
   float d = max(dot(n, L), 0.0), d2 = max(dot(n, L2), 0.0);
   float rim = pow(1.0 - max(dot(n, toCam), 0.0), 2.5);
   float spec = pow(max(dot(reflect(-L, n), toCam), 0.0), 24.0);
-  vec3 base = vCol > 6.5 ? vec3(0.42, 0.16, 0.18) : vCol > 5.5 ? vec3(0.86, 0.45, 0.47) : vCol > 4.5 ? vec3(0.90, 0.56, 0.58)
-    : vCol > 3.5 ? vec3(0.97, 0.95, 0.88) : vCol > 2.5 ? vec3(0.04, 0.05, 0.07) : vCol > 1.5 ? vec3(0.22, 0.33, 0.48)
-    : vCol > 0.5 ? vec3(0.93, 0.95, 0.98) : uColor;
+  vec3 base = vBase;
   vec3 c = base * (0.20 + 0.72 * d + 0.22 * d2) + 0.10 * spec + 0.28 * rim * vec3(0.88, 0.95, 1.0);
   o = vec4(c * uAlpha, uAlpha);
 }`;
