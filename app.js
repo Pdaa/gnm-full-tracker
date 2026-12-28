@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.8';
+const VERSION = '1.0.9';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -34,7 +34,7 @@ const FACE_FILES = {
   meta: ['models/head_meta.json', 33e3], template: ['models/head_template.bin', 214e3],
   expr: ['models/head_expr.bin', 20.5e6], id: ['models/head_id.bin', 9.4e6],
   o2p: ['models/openxr_to_pca.bin', 104e3], bsNames: ['models/openxr_names.json', 1.3e3],
-  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth2.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
+  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth3.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
 };
 const MP_FILES = {full: ['models/pose_landmarker_full.task', 9.4e6], lite: ['models/pose_landmarker_lite.task', 5.8e6]};
 const loaded = {};
