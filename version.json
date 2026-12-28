@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "date": "2026-12-28",
-  "notes": "OSC in: every parameter can be set over OSC through the relay (port 9992), with a downloadable OSC map (.json) in the Outputs menu; inner lip rim coloured as lip"
+  "notes": "Tongue: Google's three tongue collision shapes (tip, middle, back), tongue let out when its tip passes the lower lip, 10x less tongue stiffness; tongue gate settings over OSC"
 }

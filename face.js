@@ -9,11 +9,12 @@ const NO_FACE_SIGMA = 0.05;
 const EXPAND = 0.2;
 export const CALIB_FRAMES = 60;
 const EXPR_REG = 3e-5, ID_REG = 3e-5;
-let TONGUE_REG = Number(params.get('treg')) || 3e-4;
+let TONGUE_REG = Number(params.get('treg')) || 3e-5;
 let COLLIDE_W = Number(params.get('cw')) || 10;     // weight of mouth collisions vs a landmark
 let STICKY_GAP = (Number(params.get('sg')) || 1.5) / 1000, STICKY_W = params.has('sw') ? Number(params.get('sw')) : 3;   // sticky lips (GNM's fitter)
 let MOUTH_W = params.has('mw') ? Number(params.get('mw')) : 3;   // extra weight on lip & teeth landmarks
 let DAMP = Number(params.get('damp')) || 3e-4;
+let TG_GAP0 = Number(params.get('tgap')) || 0.005, TG_PAST0 = params.has('tp0') ? Number(params.get('tp0')) : 0.0, TG_PAST1 = Number(params.get('tp1')) || 0.02;   // tongue gate
 export const hooks = {};
 // tracking settings, changeable live (OSC /full/tracking/…)
 export const tune = {
@@ -23,6 +24,9 @@ export const tune = {
   get collideW() { return COLLIDE_W; }, set collideW(v) { COLLIDE_W = v; },
   get tongueReg() { return TONGUE_REG; }, set tongueReg(v) { TONGUE_REG = v; },
   get damp() { return DAMP; }, set damp(v) { DAMP = v; },
+  get tongueGap() { return TG_GAP0; }, set tongueGap(v) { TG_GAP0 = v; },
+  get tonguePast0() { return TG_PAST0; }, set tonguePast0(v) { TG_PAST0 = v; },
+  get tonguePast1() { return TG_PAST1; }, set tonguePast1(v) { TG_PAST1 = v; },
 };
 
 // --------------------------------------------------------------------------
@@ -490,7 +494,7 @@ const fit = {
     const J = new Float64Array(NM), ju = new Float64Array(NM), jv = new Float64Array(NM);
     for (let it = 0; it < 3; it++) {
       const X = this.mouthPoints();
-      const cols = useCol ? this.collisions(X, (n) => n !== 'tongue') : [];
+      const cols = useCol ? this.collisions(X, (n) => !n.startsWith('tongue')) : [];
       const sticks = useSticky ? this.stickyPairs(X) : [];
       if (it === 0) { this.mouthHits = cols.length; this.stickyHits = sticks.length; }
       if (!cols.length && !sticks.length && !useLm) return;
@@ -544,7 +548,8 @@ const fit = {
       const dx = -R[1], dy = -R[4], dn = Math.hypot(dx, dy) || 1;      // the face's "down" in the image
       const past = ((tip[0] - lo[0]) * dx + (tip[1] - lo[1]) * dy) / dn / faceScale;
       const ss = (a, b, x) => { const v = Math.max(0, Math.min(1, (x - a) / (b - a))); return v * v * (3 - 2 * v); };
-      open = ss(0.01, 0.04, gap) * ss(0.005, 0.03, past);
+      // a tongue out over the lower lip keeps the lips only a little apart: the tip decides
+      open = ss(TG_GAP0, TG_GAP0 * 3, gap) * ss(TG_PAST0, TG_PAST1, past);
       this.mouthOpen = open; this.tonguePast = past; this.lipGap = gap;
     }
     const regScale = 1 + 400 * (1 - open);
@@ -571,7 +576,7 @@ const fit = {
       }
       if (H.mouth && this.collide) {   // lips/cheeks must stay outside the tongue: push the tongue back
         const s = f / Math.max(t[2], 1e-3) / faceScale, wc = (COLLIDE_W * s) ** 2;
-        const cols = this.collisions(this.mouthPoints(), (n) => n === 'tongue');
+        const cols = this.collisions(this.mouthPoints(), (n) => n.startsWith('tongue'));
         this.tongueHits = cols.length;
         const J = new Float64Array(NTG);
         for (const c of cols) {

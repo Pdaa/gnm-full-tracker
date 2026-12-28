@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.4.0 — 2026-12-28 · [3458133](https://github.com/Pdaa/gnm-full-tracker/commit/34581332b1a434043b7e3805703cc1705a8247d5)
+## v1.5.0 — 2026-12-28 · [64dd847](https://github.com/Pdaa/gnm-full-tracker/commit/64dd847014415eaf15398b38fca4e31ee8152f1b)
+Tongue: Google's three tongue collision shapes (tip, middle, back), tongue let out when its tip passes the lower lip, 10x less tongue stiffness; tongue gate settings over OSC
+
+## v1.4.0 — 2026-12-28 · [2c16add](https://github.com/Pdaa/gnm-full-tracker/commit/2c16add167955e2910982cdbcafd0d9f0210247c)
 OSC in: every parameter can be set over OSC through the relay (port 9992), with a downloadable OSC map (.json) in the Outputs menu; inner lip rim coloured as lip
 
 ## v1.3.0 — 2026-12-28 · [f7b86d3](https://github.com/Pdaa/gnm-full-tracker/commit/f7b86d3dbd9f10172451026c4a10995a76a26fe3)

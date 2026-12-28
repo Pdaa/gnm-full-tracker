@@ -13,7 +13,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 // OSC in (see osc.js and setupOsc below)
@@ -40,7 +40,7 @@ const FACE_FILES = {
   meta: ['models/head_meta.json', 33e3], template: ['models/head_template.bin', 214e3],
   expr: ['models/head_expr.bin', 20.5e6], id: ['models/head_id.bin', 9.4e6],
   o2p: ['models/openxr_to_pca.bin', 104e3], bsNames: ['models/openxr_names.json', 1.3e3],
-  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth4.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
+  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth5.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
 };
 const MP_FILES = {full: ['models/pose_landmarker_full.task', 9.4e6], lite: ['models/pose_landmarker_lite.task', 5.8e6]};
 const loaded = {};
@@ -714,6 +714,9 @@ function setupOsc() {
   tune('collide_weight', 'collideW', 'Mouth collision strength', 0, 30);
   tune('tongue_reg', 'tongueReg', 'Tongue calmness', 0, 0.01, 'higher = the tongue moves less');
   tune('damp', 'damp', 'Face expression damping', 0, 0.01);
+  tune('tongue_gap', 'tongueGap', 'Tongue: lips must be this far apart', 0, 0.05);
+  tune('tongue_past_start', 'tonguePast0', 'Tongue: start letting it out when the tip is this far past the lower lip', -0.03, 0.05);
+  tune('tongue_past_full', 'tonguePast1', 'Tongue: fully free when the tip is this far past the lower lip', -0.02, 0.08);
   const V = 'View';
   osc.input('tLandmarks', 'view/points', 'Show landmark points', V);
   osc.input('tMesh', 'view/mesh_on_video', 'Show mesh on video', V);
