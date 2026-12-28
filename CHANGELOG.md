@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.6.0 — 2026-12-28 · [5f620a0](https://github.com/Pdaa/gnm-full-tracker/commit/5f620a0f821bd78c6e5c65f689473e05de2b59dd)
+## v1.7.0 — 2026-12-28 · [943f0ad](https://github.com/Pdaa/gnm-full-tracker/commit/943f0adef50152ce62e9e5d457e124c4a6826e8b)
+Smoothing off by default (no lag behind fast movements); a 'Smoothing on' switch in Effects, ?smooth=1 or OSC /full/effects/smoothing_on turns it on
+
+## v1.6.0 — 2026-12-28 · [7b8e809](https://github.com/Pdaa/gnm-full-tracker/commit/7b8e80987763a6a1b7cc072a16b9d4d666a266e7)
 Tongue: also detected when it points at the camera, using how unsure Google's landmark model is about the tongue tip; settings over OSC
 
 ## v1.5.0 — 2026-12-28 · [9b3348b](https://github.com/Pdaa/gnm-full-tracker/commit/9b3348b606de049eedefd8449a2c4078dca705d0)
