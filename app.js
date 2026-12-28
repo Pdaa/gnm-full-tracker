@@ -5,13 +5,14 @@
 //      -> 21 points per hand, optional).
 //   2. Retargeting -> local rotations of GNM Body's 64 joints (retarget.js).
 //   3. GNM Body's 88-joint swing-twist rig, skinned on the GPU (WebGL2).
+import {setupVersion} from './version.js';
 import {FilesetResolver, PoseLandmarker, HandLandmarker} from './lib/mediapipe/vision_bundle.mjs';
 import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAngle, rotToQuat, quatToRot,
         rotToVec, rotBetween, slerp} from './kin.js';
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.9';
+const VERSION = '1.1.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -569,7 +570,8 @@ function buildPanel() {
       help.innerHTML = 'Tracked expression, plus or instead of these named blendshapes. Needs <b>Face</b> on for tracking.';
       page.appendChild(help);
       const ex = document.createElement('div'); ex.className = 'pcard';
-      ex.innerHTML = `<div class="prow"><label title="Multiply the tracked expression">Exaggerate face</label><input type="range" min="0" max="3" step="0.01" value="1" id="pFaceGain"><output>×1.00</output></div>`;
+      ex.innerHTML = `<div class="prow"><label title="Multiply the tracked expression">Exaggerate face</label><input type="range" min="0" max="3" step="0.01" value="1" id="pFaceGain"><output>×1.00</output></div>
+        <div class="prow"><label title="Keep lips and cheeks outside the teeth and tongue (GNM's mouth collision test). Untick to compare.">Teeth & tongue behind lips</label><input type="checkbox" id="pCollide" checked><span></span></div>`;
       page.appendChild(ex);
       faceModeButtons = head.querySelectorAll('[data-fmode]');
       faceModeButtons.forEach((x) => (x.onclick = () => setFaceMode(x.dataset.fmode)));
@@ -640,6 +642,8 @@ function buildPanel() {
   }
   setMode('track'); setFaceMode('track'); show('pose');
   $('pFaceGain').oninput = (e) => { manip.faceGain = Number(e.target.value); e.target.nextElementSibling.textContent = `×${manip.faceGain.toFixed(2)}`; setFaceMode(manip.faceMode); };
+  $('pCollide').checked = Face.fit.collide;
+  $('pCollide').onchange = (e) => { Face.fit.collide = e.target.checked; };
   $('pFaceGain').ondblclick = (e) => { e.target.value = 1; e.target.oninput(e); };
   const effectsDot = () => root.querySelector('.ptab[data-tab="effects"]').classList.toggle('active-mode', manip.gain !== 1 || manip.mirror || !!manip.frozen || manip.follow);
   $('pGain').oninput = (e) => { manip.gain = Number(e.target.value); e.target.nextElementSibling.textContent = `×${manip.gain.toFixed(2)}`; effectsDot(); redrawIfIdle(); };
@@ -1467,6 +1471,7 @@ function initSTL() {
 
 // --------------------------------------------------------------------------
 async function main() {
+  setupVersion(import.meta.url, 'gnm-full-tracker');
   try {
     if (!window.isSecureContext) throw new Error('This page must be opened over https (or localhost) to use the webcam.');
     const bufs = {};

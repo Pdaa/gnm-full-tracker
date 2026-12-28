@@ -232,6 +232,7 @@ function setupHead(buf) {
 
 const fit = {
   R: null, t: null, beta: null, alpha: null, tongue: null, calib: 0, K: null,
+  collide: params.get('collide') !== '0',   // mouth collision test (teeth & tongue behind the lips)
   reset() { this.R = null; this.t = null; if (this.tongue) this.tongue.fill(0); },
   init() {
     this.beta = new Float64Array(H.NE); this.alpha = new Float64Array(H.NI); this.tongue = new Float64Array(H.NTG);
@@ -403,7 +404,8 @@ const fit = {
   // them, while keeping the landmark fit (its local stiffness, H.mouth.AL).
   solveMouth(faceScale) {
     const M = H.mouth;
-    if (!M || !M.NM) return;
+    this.mouthHits = 0;
+    if (!M || !M.NM || !this.collide) return;
     const s = this.K.f / Math.max(this.t[2], 1e-3) / faceScale;    // metres -> face units
     for (let it = 0; it < 3; it++) {
       const cols = this.collisions(this.mouthPoints(), (n) => n !== 'tongue');
@@ -469,7 +471,7 @@ const fit = {
           for (let b = a; b < NTG; b++) A[a * NTG + b] += w * (ju[a] * ju[b] + jv[a] * jv[b]);
         }
       }
-      if (H.mouth) {   // lips/cheeks must stay outside the tongue: push the tongue back
+      if (H.mouth && this.collide) {   // lips/cheeks must stay outside the tongue: push the tongue back
         const s = f / Math.max(t[2], 1e-3) / faceScale, wc = (COLLIDE_W * s) ** 2;
         const cols = this.collisions(this.mouthPoints(), (n) => n === 'tongue');
         this.tongueHits = cols.length;
