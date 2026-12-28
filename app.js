@@ -13,7 +13,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 // OSC in (see osc.js and setupOsc below)
@@ -715,6 +715,8 @@ function setupOsc() {
   tune('tongue_reg', 'tongueReg', 'Tongue calmness', 0, 0.01, 'higher = the tongue moves less');
   tune('damp', 'damp', 'Face expression damping', 0, 0.01);
   tune('tongue_gap', 'tongueGap', 'Tongue: lips must be this far apart', 0, 0.05);
+  tune('tongue_sig_start', 'tongueSig0', 'Tongue: tip uncertainty where it starts to count as out', 0.5, 3, 'x the median; hidden is ~0.7');
+  tune('tongue_sig_full', 'tongueSig1', 'Tongue: tip uncertainty where it is fully out', 0.5, 5, 'x the median; out is 1.5-5');
   tune('tongue_past_start', 'tonguePast0', 'Tongue: start letting it out when the tip is this far past the lower lip', -0.03, 0.05);
   tune('tongue_past_full', 'tonguePast1', 'Tongue: fully free when the tip is this far past the lower lip', -0.02, 0.08);
   const V = 'View';

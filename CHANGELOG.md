@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.5.0 — 2026-12-28 · [64dd847](https://github.com/Pdaa/gnm-full-tracker/commit/64dd847014415eaf15398b38fca4e31ee8152f1b)
+## v1.6.0 — 2026-12-28 · [5f620a0](https://github.com/Pdaa/gnm-full-tracker/commit/5f620a0f821bd78c6e5c65f689473e05de2b59dd)
+Tongue: also detected when it points at the camera, using how unsure Google's landmark model is about the tongue tip; settings over OSC
+
+## v1.5.0 — 2026-12-28 · [9b3348b](https://github.com/Pdaa/gnm-full-tracker/commit/9b3348b606de049eedefd8449a2c4078dca705d0)
 Tongue: Google's three tongue collision shapes (tip, middle, back), tongue let out when its tip passes the lower lip, 10x less tongue stiffness; tongue gate settings over OSC
 
 ## v1.4.0 — 2026-12-28 · [2c16add](https://github.com/Pdaa/gnm-full-tracker/commit/2c16add167955e2910982cdbcafd0d9f0210247c)

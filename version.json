@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "date": "2026-12-28",
-  "notes": "Tongue: Google's three tongue collision shapes (tip, middle, back), tongue let out when its tip passes the lower lip, 10x less tongue stiffness; tongue gate settings over OSC"
+  "notes": "Tongue: also detected when it points at the camera, using how unsure Google's landmark model is about the tongue tip; settings over OSC"
 }

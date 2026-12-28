@@ -14,6 +14,7 @@ let COLLIDE_W = Number(params.get('cw')) || 10;     // weight of mouth collision
 let STICKY_GAP = (Number(params.get('sg')) || 1.5) / 1000, STICKY_W = params.has('sw') ? Number(params.get('sw')) : 3;   // sticky lips (GNM's fitter)
 let MOUTH_W = params.has('mw') ? Number(params.get('mw')) : 3;   // extra weight on lip & teeth landmarks
 let DAMP = Number(params.get('damp')) || 3e-4;
+let TG_SIG0 = Number(params.get('ts0')) || 1.0, TG_SIG1 = Number(params.get('ts1')) || 1.6;   // tongue tip uncertainty (x median) that means "out"
 let TG_GAP0 = Number(params.get('tgap')) || 0.005, TG_PAST0 = params.has('tp0') ? Number(params.get('tp0')) : 0.0, TG_PAST1 = Number(params.get('tp1')) || 0.02;   // tongue gate
 export const hooks = {};
 // tracking settings, changeable live (OSC /full/tracking/…)
@@ -25,6 +26,8 @@ export const tune = {
   get tongueReg() { return TONGUE_REG; }, set tongueReg(v) { TONGUE_REG = v; },
   get damp() { return DAMP; }, set damp(v) { DAMP = v; },
   get tongueGap() { return TG_GAP0; }, set tongueGap(v) { TG_GAP0 = v; },
+  get tongueSig0() { return TG_SIG0; }, set tongueSig0(v) { TG_SIG0 = v; },
+  get tongueSig1() { return TG_SIG1; }, set tongueSig1(v) { TG_SIG1 = v; },
   get tonguePast0() { return TG_PAST0; }, set tonguePast0(v) { TG_PAST0 = v; },
   get tonguePast1() { return TG_PAST1; }, set tonguePast1(v) { TG_PAST1 = v; },
 };
@@ -549,7 +552,11 @@ const fit = {
       const past = ((tip[0] - lo[0]) * dx + (tip[1] - lo[1]) * dy) / dn / faceScale;
       const ss = (a, b, x) => { const v = Math.max(0, Math.min(1, (x - a) / (b - a))); return v * v * (3 - 2 * v); };
       // a tongue out over the lower lip keeps the lips only a little apart: the tip decides
-      open = ss(TG_GAP0, TG_GAP0 * 3, gap) * ss(TG_PAST0, TG_PAST1, past);
+      // Google's landmark model is much less sure of the tongue tip when the tongue is out
+      // (hidden ~0.7 x the median uncertainty, out 1.5-5x), also when it points at the camera
+      const tipSig = H.tgTip.reduce((a, l) => a + sig[l], 0) / H.tgTip.length / sref;
+      open = ss(TG_GAP0, TG_GAP0 * 3, gap) * Math.max(ss(TG_PAST0, TG_PAST1, past), ss(TG_SIG0, TG_SIG1, tipSig));
+      this.tongueSig = tipSig;
       this.mouthOpen = open; this.tonguePast = past; this.lipGap = gap;
     }
     const regScale = 1 + 400 * (1 - open);
@@ -562,7 +569,7 @@ const fit = {
         const xc = R[0] * p0 + R[1] * p1 + R[2] * p2 + t[0], yc = R[3] * p0 + R[4] * p1 + R[5] * p2 + t[1];
         const z = Math.max(R[6] * p0 + R[7] * p1 + R[8] * p2 + t[2], 1e-6);
         const ru = (obs[2 * l] - (f * xc / z + cx)) / faceScale, rv = (obs[2 * l + 1] - (f * yc / z + cy)) / faceScale;
-        const w = Math.max(0.05, Math.min(2, (sref / Math.max(sig[l], 1e-6)) ** 2));
+        const w0 = Math.max(0.05, Math.min(2, (sref / Math.max(sig[l], 1e-6)) ** 2)), w = w0 + (1 - w0) * open * (w0 < 1);   // an out tongue's points count fully
         const ju = new Float64Array(NTG), jv = new Float64Array(NTG);
         for (let k = 0; k < NTG; k++) {
           const o = (k * n + j) * 3, b0 = Bt[o], b1 = Bt[o + 1], b2 = Bt[o + 2];
