@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.7.0 — 2026-12-28 · [943f0ad](https://github.com/Pdaa/gnm-full-tracker/commit/943f0adef50152ce62e9e5d457e124c4a6826e8b)
+## v1.8.0 — 2026-12-28 · [8b46127](https://github.com/Pdaa/gnm-full-tracker/commit/8b46127e94dc0274d125a584c835db6e0c30f5ed)
+Face fitting follows Google's GNM fitter more closely: neck and eyeball landmarks left out, exact perspective gradient, head shape refined from keyframes spread over time
+
+## v1.7.0 — 2026-12-28 · [7c73ee3](https://github.com/Pdaa/gnm-full-tracker/commit/7c73ee3828f1e69a89ff0ea0564cd60967bebadb)
 Smoothing off by default (no lag behind fast movements); a 'Smoothing on' switch in Effects, ?smooth=1 or OSC /full/effects/smoothing_on turns it on
 
 ## v1.6.0 — 2026-12-28 · [7b8e809](https://github.com/Pdaa/gnm-full-tracker/commit/7b8e80987763a6a1b7cc072a16b9d4d666a266e7)

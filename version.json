@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "date": "2026-12-28",
-  "notes": "Smoothing off by default (no lag behind fast movements); a 'Smoothing on' switch in Effects, ?smooth=1 or OSC /full/effects/smoothing_on turns it on"
+  "notes": "Face fitting follows Google's GNM fitter more closely: neck and eyeball landmarks left out, exact perspective gradient, head shape refined from keyframes spread over time"
 }
