@@ -9,12 +9,21 @@ const NO_FACE_SIGMA = 0.05;
 const EXPAND = 0.2;
 export const CALIB_FRAMES = 60;
 const EXPR_REG = 3e-5, ID_REG = 3e-5;
-const TONGUE_REG = Number(params.get('treg')) || 3e-4;
-const COLLIDE_W = Number(params.get('cw')) || 10;     // weight of mouth collisions vs a landmark
-const STICKY_GAP = (Number(params.get('sg')) || 1.5) / 1000, STICKY_W = params.has('sw') ? Number(params.get('sw')) : 3;   // sticky lips (GNM's fitter)
-const MOUTH_W = params.has('mw') ? Number(params.get('mw')) : 3;   // extra weight on lip & teeth landmarks
-const DAMP = Number(params.get('damp')) || 3e-4;
+let TONGUE_REG = Number(params.get('treg')) || 3e-4;
+let COLLIDE_W = Number(params.get('cw')) || 10;     // weight of mouth collisions vs a landmark
+let STICKY_GAP = (Number(params.get('sg')) || 1.5) / 1000, STICKY_W = params.has('sw') ? Number(params.get('sw')) : 3;   // sticky lips (GNM's fitter)
+let MOUTH_W = params.has('mw') ? Number(params.get('mw')) : 3;   // extra weight on lip & teeth landmarks
+let DAMP = Number(params.get('damp')) || 3e-4;
 export const hooks = {};
+// tracking settings, changeable live (OSC /full/tracking/…)
+export const tune = {
+  get mouthW() { return MOUTH_W; }, set mouthW(v) { MOUTH_W = v; },
+  get stickyGap() { return STICKY_GAP * 1000; }, set stickyGap(v) { STICKY_GAP = v / 1000; },
+  get stickyW() { return STICKY_W; }, set stickyW(v) { STICKY_W = v; },
+  get collideW() { return COLLIDE_W; }, set collideW(v) { COLLIDE_W = v; },
+  get tongueReg() { return TONGUE_REG; }, set tongueReg(v) { TONGUE_REG = v; },
+  get damp() { return DAMP; }, set damp(v) { DAMP = v; },
+};
 
 // --------------------------------------------------------------------------
 // Landmark model (LiteRT.js) with WebGPU self-test and CPU fallback

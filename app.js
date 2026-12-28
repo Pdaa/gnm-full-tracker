@@ -6,15 +6,20 @@
 //   2. Retargeting -> local rotations of GNM Body's 64 joints (retarget.js).
 //   3. GNM Body's 88-joint swing-twist rig, skinned on the GPU (WebGL2).
 import {setupVersion} from './version.js';
+import {createOsc} from './osc.js';
 import {FilesetResolver, PoseLandmarker, HandLandmarker} from './lib/mediapipe/vision_bundle.mjs';
 import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAngle, rotToQuat, quatToRot,
         rotToVec, rotBetween, slerp} from './kin.js';
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
+// OSC in (see osc.js and setupOsc below)
+const osc = createOsc({app: 'full', title: 'GNM Full Tracker', version: new URL(import.meta.url).searchParams.get('v') || 'dev',
+  port: 9992, wsPort: 9982, relayFile: 'gnm_tracker_relay.py'});
+const LIP_RIM = [5752, 5753, 5754, 5755, 5756, 5757, 5758, 5759, 5760, 5761, 5762, 5763, 5764, 5765, 5766, 5767, 5768, 5769, 5770, 5771, 5772, 5773, 5774, 5775, 5776, 5777, 5778, 5779, 5780, 5781, 5782, 5783, 5784, 5785, 5786, 5787, 5788, 5789, 5790, 5791, 5792, 5793, 5794, 5795, 5796, 5797, 5798, 5799, 5800, 5801, 5802, 5803, 5804, 5805, 5806, 5807, 11880, 11881, 11882, 11883, 11884, 11885, 11886, 11887, 11888, 11889, 11890, 11891, 11892, 11893, 11894, 11895, 11896, 11897, 11898, 11899, 11900, 11901, 11902, 11903, 11904, 11905, 11906, 11907, 11908, 11909, 11910, 11911, 11912, 11913, 11914, 11915, 11916, 11917, 11918, 11919, 11920, 11921, 11922, 11923, 11924, 11925, 11926, 11927, 11928, 11929, 11930, 11931, 11932, 11933, 11934, 11935, 12264, 12265, 12277, 12278];   // GNM Head vertices: the 2 edge loops just inside the lips (GNM sticky_lips.py LIP_EDGE_LOOPS rows 5-6)
 const HOLD_MS = 500;
 const F = [1, 0, 0, 0, -1, 0, 0, 0, -1];            // GNM axes (y up, facing +z) -> camera axes (y down, looking +z)
 const D2R = Math.PI / 180;
@@ -96,6 +101,9 @@ function setupBody(b) {
     const [o, n] = meta.parts[part] || [0, 0];
     for (let t = o; t < o + n; t++) M.col[M.partTris[t]] = c;
   }
+  // the first rings inside the lips are lip, not mouth interior (GNM Head vertex ids, via the head map)
+  const rim = new Set(LIP_RIM);
+  for (let v = 0; v < V; v++) if (rim.has(M.headmap[v])) M.col[v] = 0;
   // drawn triangles: skin + eye interiors (corneas are clear, teeth/tongue hidden in the closed mouth)
   const ids = [];
   for (const p of ['skin', 'eye_interiors', 'upper_teeth_and_gums', 'lower_teeth_and_gums', 'tongue']) { const [o, n] = meta.parts[p]; for (let t = o; t < o + n; t++) ids.push(M.partTris[t]); }
@@ -619,6 +627,8 @@ function buildPanel() {
         inp.oninput = () => set(Number(inp.value));
         inp.ondblclick = () => set(0);
         sliders.push({tab: t, set});
+        osc.add({address: `${t}/${it.id}`, label: it.label, group: `Panel: ${TABS[t]} · ${g.group}`, type: 'float', min: it.min, max: it.max,
+          unit: isPose ? 'degrees' : undefined, get: () => manip.values[it.id] || 0, set: (v) => set(v)});
         card.appendChild(row);
       }
       page.appendChild(card);
@@ -642,6 +652,13 @@ function buildPanel() {
     root.querySelectorAll('.ppage').forEach((p) => (p.hidden = p.dataset.tab !== t));
   }
   setMode('track'); setFaceMode('track'); show('pose');
+  const modes = ['track', 'add', 'override'];
+  osc.add({address: 'pose/mode', label: 'Pose mode', group: 'Panel: Pose', type: 'enum', options: modes, get: () => manip.mode, set: setMode});
+  osc.add({address: 'pose/reset', label: 'Reset pose sliders', group: 'Panel: Pose', type: 'trigger', run: () => sliders.filter((x) => x.tab === 'pose').forEach((x) => x.set(0))});
+  osc.add({address: 'face/mode', label: 'Face mode', group: 'Panel: Face', type: 'enum', options: modes, get: () => manip.faceMode, set: setFaceMode});
+  osc.add({address: 'face/reset', label: 'Reset face sliders', group: 'Panel: Face', type: 'trigger', run: () => sliders.filter((x) => x.tab === 'face').forEach((x) => x.set(0))});
+  osc.add({address: 'body/reset', label: 'Reset body shape', group: 'Panel: Body', type: 'trigger', run: () => { sliders.filter((x) => x.tab === 'body').forEach((x) => x.set(0, true)); manip.identityDirty = true; redrawIfIdle(); }});
+  osc.button('pRandom', 'body/random', 'Random body shape', 'Panel: Body');
   $('pFaceGain').oninput = (e) => { manip.faceGain = Number(e.target.value); e.target.nextElementSibling.textContent = `×${manip.faceGain.toFixed(2)}`; setFaceMode(manip.faceMode); };
   $('pCollide').checked = Face.fit.collide;
   $('pCollide').onchange = (e) => { Face.fit.collide = e.target.checked; };
@@ -668,6 +685,61 @@ function buildPanel() {
     $('pGain').value = 1; $('pGain').oninput({target: $('pGain')});
     for (const id of ['pMirror', 'pFreeze', 'pFollow']) { $(id).checked = false; $(id).onchange({target: $(id)}); }
     redrawIfIdle();
+  };
+}
+// OSC in: everything in the page can be set from other apps (via the relay)
+function setupOsc() {
+  const F = 'Panel: Face', E = 'Panel: Effects';
+  osc.input('pFaceGain', 'face/exaggerate', 'Exaggerate face', F);
+  osc.input('pCollide', 'tracking/collide', 'Teeth & tongue behind lips (mouth collisions)', 'Tracking');
+  osc.input('pSticky', 'tracking/sticky', 'Sticky lips', 'Tracking');
+  osc.input('pGain', 'effects/exaggerate', 'Exaggerate body (multiply joint rotations)', E);
+  osc.input('pSmooth', 'effects/smoothing', 'Smoothing (lower = smoother)', E);
+  osc.input('pMirror', 'effects/mirror', 'Mirror left / right', E);
+  osc.input('pFreeze', 'effects/freeze', 'Freeze pose', E);
+  osc.input('pFollow', 'effects/walk_around', 'Walk around', E);
+  osc.button('pCentre', 'effects/recentre', 'Re-centre', E);
+  osc.button('pResetAll', 'panel/reset', 'Reset the whole panel', 'Panel');
+  const T = 'Tracking';
+  osc.input('tFace', 'tracking/face', 'Track the face', T);
+  osc.input('tHands', 'tracking/hands', 'Track the hands', T);
+  osc.input('tLockLegs', 'tracking/lock_legs', 'Lock legs', T);
+  osc.input('modelSelect', 'tracking/pose_model', 'Pose model', T);
+  osc.button('btnCalib', 'tracking/recalibrate', 'Learn my face/body again', T);
+  const tune = (name, key, label, min, max, note) => osc.add({address: `tracking/${name}`, label, group: 'Tracking (advanced)', type: 'float', min, max, note,
+    get: () => Face.tune[key], set: (v) => { Face.tune[key] = v; }});
+  tune('mouth_weight', 'mouthW', 'Extra weight on lip & teeth landmarks', 0, 10);
+  tune('sticky_gap', 'stickyGap', 'Sticky lips: close gaps below (mm)', 0, 5);
+  tune('sticky_weight', 'stickyW', 'Sticky lips strength', 0, 10);
+  tune('collide_weight', 'collideW', 'Mouth collision strength', 0, 30);
+  tune('tongue_reg', 'tongueReg', 'Tongue calmness', 0, 0.01, 'higher = the tongue moves less');
+  tune('damp', 'damp', 'Face expression damping', 0, 0.01);
+  const V = 'View';
+  osc.input('tLandmarks', 'view/points', 'Show landmark points', V);
+  osc.input('tMesh', 'view/mesh_on_video', 'Show mesh on video', V);
+  osc.input('tPanel', 'view/body', 'Show 3D body', V);
+  osc.input('tMirror', 'view/mirror', 'Mirror', V);
+  osc.input('tSide', 'view/panel', 'Show the control panel', V);
+  const ov = (k, label, min, max, unit) => osc.add({address: `view/${k}`, label, group: V, type: 'float', min, max, unit,
+    get: () => orbit[k], set: (v) => { orbit[k] = v; orbit.clamp(); orbit.kick(); }});
+  ov('yaw', '3D view: turn', -180, 180, 'degrees'); ov('pitch', '3D view: tilt', -85, 85, 'degrees'); ov('zoom', '3D view: zoom', 0.3, 8);
+  osc.add({address: 'view/turntable', label: '3D view: turntable', group: V, type: 'bool', get: () => !!orbit.turntable, set: (v) => { orbit.turntable = v; orbit.kick(); }});
+  osc.add({address: 'view/face_closeup', label: '3D view: face close-up', group: V, type: 'bool', get: () => !!orbit.faceView,
+    set: (v) => { if (!!orbit.faceView !== v) $('btnFaceView').click(); }});
+  osc.add({address: 'view/reset', label: '3D view: reset camera', group: V, type: 'trigger', run: () => orbit.reset()});
+  osc.button('btnCam', 'source/webcam', 'Start the webcam', 'Source');
+  const X = 'Export';
+  osc.button('btnShot', 'export/image', 'Save an image', X);
+  osc.input('stlHeight', 'export/stl_height', 'STL height (mm)', X, {type: 'float', min: 20, max: 2000});
+  osc.input('stlBase', 'export/stl_base', 'STL base', X);
+  osc.input('stlEyes', 'export/stl_eyes', 'STL eyes', X);
+  osc.button('stlGo', 'export/stl', 'Export STL (downloads a file)', X);
+  $('oscCount').textContent = `${osc.params.size} addresses`;
+  $('oscMap').onclick = () => osc.download();
+  osc.onMessage = (address, args, ok) => {
+    const el = $('oscLast');
+    el.textContent = `${ok ? '✓' : '✗ unknown'} ${address} ${args.map((a) => (typeof a === 'number' ? Math.round(a * 1000) / 1000 : a)).join(' ')}`;
+    el.className = ok ? 'ostatus ok' : 'ostatus';
   };
 }
 const live = () => state.running && !video.paused && !video.ended && video.readyState >= 2;
@@ -741,6 +813,7 @@ const sender = {
     ws.onopen = () => { this.setStatus('ok', 'connected'); this.pushedSaved = false; };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'osc') { osc.handle(m.address, m.args || []); return; }
       if (m.type !== 'config') return;
       const saved = outputs.load();
       if (saved && !this.pushedSaved) { this.pushedSaved = true; this.sendConfig(saved); return; }
@@ -923,7 +996,7 @@ const state = {running: false, w: 1280, h: 720, lastT: 0, fps: 0, stream: null, 
 const view = {tracked: null, time: 0, img: null, vis: null, handsImg: {}, t: null, move: [0, 0, 0], floor: 0};
 const stats = {frames: 0, tracked: 0, poseMs: [], handMs: [], faceMs: [], faceTracked: 0, conf: [], hands: 0};
 let pendingSend = null;
-window.__gnmBody = {stats, view, manip, tracking, face, Face, get body() { return body; }, get retarget() { return retarget; }, VMC, sender};
+window.__gnmBody = {stats, view, manip, tracking, face, Face, osc, get body() { return body; }, get retarget() { return retarget; }, VMC, sender};
 
 function camK() { const fov = Number(params.get('fov')) || 60; const f = 0.5 * state.w / Math.tan(fov * D2R / 2); return {f, cx: state.w / 2, cy: state.h / 2, W: state.w, H: state.h}; }
 
@@ -1498,6 +1571,7 @@ async function main() {
     $('btnCam').disabled = false; $('btnFile').disabled = false;
     buildPanel();
     initSTL();
+    setupOsc();
     orbit.init();
     applyToggles();
     stage.style.setProperty('--ar', '16/9'); stage.style.setProperty('--arn', String(16 / 9));

@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.3.0 — 2026-12-28 · [90fef71](https://github.com/Pdaa/gnm-full-tracker/commit/90fef717eeae9b5832f154b08bf7feeada048c87)
+## v1.4.0 — 2026-12-28 · [3458133](https://github.com/Pdaa/gnm-full-tracker/commit/34581332b1a434043b7e3805703cc1705a8247d5)
+OSC in: every parameter can be set over OSC through the relay (port 9992), with a downloadable OSC map (.json) in the Outputs menu; inner lip rim coloured as lip
+
+## v1.3.0 — 2026-12-28 · [f7b86d3](https://github.com/Pdaa/gnm-full-tracker/commit/f7b86d3dbd9f10172451026c4a10995a76a26fe3)
 Sticky lips only when the landmarks say the lips are shut; lips and teeth landmarks count 3x more for the lips and jaw
 
 ## v1.2.0 — 2026-12-28 · [00d5247](https://github.com/Pdaa/gnm-full-tracker/commit/00d52473556b30511193b8c70921456f85ef608f)

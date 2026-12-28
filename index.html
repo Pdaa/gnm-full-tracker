@@ -244,6 +244,12 @@
     <div class="ogroup orow">
       <span>Rate:</span><span class="ofields" style="margin:0"><input data-k="rate.fps" type="number" class="oport"></span><span class="odim">messages per second (max)</span>
     </div>
+    <div class="ogroup">
+      <div class="ohead" style="cursor:default">OSC in <span class="odim">— other apps control this page · port 9992 · <span id="oscCount"></span></span></div>
+      <div class="ofields"><button id="oscMap" title="Every OSC address this page accepts, with ranges and current values">Download OSC map (.json)</button>
+        <span class="odim">needs the relay + Send to apps</span></div>
+      <div id="oscLast" class="ostatus">no OSC received yet</div>
+    </div>
     <div id="outStatus" class="ostatus">Start the relay and tick Send to apps to apply.</div>
   </div>
 </header>
@@ -315,6 +321,6 @@
     about 100&nbsp;MB (the face models are about 70&nbsp;MB and load in the background); after that your browser caches it. GNM and MediaPipe are © Google, Apache 2.0.</p>
   </details>
 </main>
-<script type="module" src="app.js?v=1.3.0"></script>
+<script type="module" src="app.js?v=1.4.0"></script>
 </body>
 </html>
