@@ -11,7 +11,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
