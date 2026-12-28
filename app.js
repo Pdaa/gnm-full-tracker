@@ -12,7 +12,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 500;
@@ -35,7 +35,7 @@ const FACE_FILES = {
   meta: ['models/head_meta.json', 33e3], template: ['models/head_template.bin', 214e3],
   expr: ['models/head_expr.bin', 20.5e6], id: ['models/head_id.bin', 9.4e6],
   o2p: ['models/openxr_to_pca.bin', 104e3], bsNames: ['models/openxr_names.json', 1.3e3],
-  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth3.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
+  fitM: ['models/head_fitM.bin', 6.5e6], tongue: ['models/head_mouth4.json', 0.3e3], tflite: ['models/landmarks_edge_xxs.tflite', 33.4e6],
 };
 const MP_FILES = {full: ['models/pose_landmarker_full.task', 9.4e6], lite: ['models/pose_landmarker_lite.task', 5.8e6]};
 const loaded = {};
@@ -571,7 +571,8 @@ function buildPanel() {
       page.appendChild(help);
       const ex = document.createElement('div'); ex.className = 'pcard';
       ex.innerHTML = `<div class="prow"><label title="Multiply the tracked expression">Exaggerate face</label><input type="range" min="0" max="3" step="0.01" value="1" id="pFaceGain"><output>×1.00</output></div>
-        <div class="prow"><label title="Keep lips and cheeks outside the teeth and tongue (GNM's mouth collision test). Untick to compare.">Teeth & tongue behind lips</label><input type="checkbox" id="pCollide" checked><span></span></div>`;
+        <div class="prow"><label title="Keep lips and cheeks outside the teeth and tongue (GNM's mouth collision test). Untick to compare.">Teeth & tongue behind lips</label><input type="checkbox" id="pCollide" checked><span></span></div>
+        <div class="prow"><label title="Lips that almost touch are pulled shut, as in GNM's own fitter (sticky lips). Untick to compare.">Sticky lips</label><input type="checkbox" id="pSticky" checked><span></span></div>`;
       page.appendChild(ex);
       faceModeButtons = head.querySelectorAll('[data-fmode]');
       faceModeButtons.forEach((x) => (x.onclick = () => setFaceMode(x.dataset.fmode)));
@@ -644,6 +645,8 @@ function buildPanel() {
   $('pFaceGain').oninput = (e) => { manip.faceGain = Number(e.target.value); e.target.nextElementSibling.textContent = `×${manip.faceGain.toFixed(2)}`; setFaceMode(manip.faceMode); };
   $('pCollide').checked = Face.fit.collide;
   $('pCollide').onchange = (e) => { Face.fit.collide = e.target.checked; };
+  $('pSticky').checked = Face.fit.sticky;
+  $('pSticky').onchange = (e) => { Face.fit.sticky = e.target.checked; };
   $('pFaceGain').ondblclick = (e) => { e.target.value = 1; e.target.oninput(e); };
   const effectsDot = () => root.querySelector('.ptab[data-tab="effects"]').classList.toggle('active-mode', manip.gain !== 1 || manip.mirror || !!manip.frozen || manip.follow);
   $('pGain').oninput = (e) => { manip.gain = Number(e.target.value); e.target.nextElementSibling.textContent = `×${manip.gain.toFixed(2)}`; effectsDot(); redrawIfIdle(); };

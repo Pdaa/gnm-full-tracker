@@ -2,6 +2,9 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
+## v1.2.0 — 2026-12-28 · [1385768](https://github.com/Pdaa/gnm-full-tracker/commit/1385768b765641f11a6c57c890b0e44798816b69)
+Sticky lips from GNM's own fitter: lips that almost touch are pulled shut (switch in the Face tab)
+
 ## v1.1.0 — 2026-12-28 · [1b964b6](https://github.com/Pdaa/gnm-full-tracker/commit/1b964b641460e0a63009264b8758cb90338b0982)
 version badge, update notice and changelog; switch for the mouth collision test in the Face tab
 

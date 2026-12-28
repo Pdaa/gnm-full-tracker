@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "date": "2026-12-28",
-  "notes": "version badge, update notice and changelog; switch for the mouth collision test in the Face tab"
+  "notes": "Sticky lips from GNM's own fitter: lips that almost touch are pulled shut (switch in the Face tab)"
 }
