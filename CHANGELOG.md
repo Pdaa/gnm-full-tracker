@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.2.0 — 2026-12-28 · [1385768](https://github.com/Pdaa/gnm-full-tracker/commit/1385768b765641f11a6c57c890b0e44798816b69)
+## v1.3.0 — 2026-12-28 · [90fef71](https://github.com/Pdaa/gnm-full-tracker/commit/90fef717eeae9b5832f154b08bf7feeada048c87)
+Sticky lips only when the landmarks say the lips are shut; lips and teeth landmarks count 3x more for the lips and jaw
+
+## v1.2.0 — 2026-12-28 · [00d5247](https://github.com/Pdaa/gnm-full-tracker/commit/00d52473556b30511193b8c70921456f85ef608f)
 Sticky lips from GNM's own fitter: lips that almost touch are pulled shut (switch in the Face tab)
 
 ## v1.1.0 — 2026-12-28 · [1b964b6](https://github.com/Pdaa/gnm-full-tracker/commit/1b964b641460e0a63009264b8758cb90338b0982)
