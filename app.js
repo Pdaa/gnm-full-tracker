@@ -13,7 +13,7 @@ import {Body, I3, mul3, tr3, mv3, sub, add, scl, dot, cross, norm, unit, axisAng
 import {Retargeter, LM, POSE_CONNECTIONS, HAND_CONNECTIONS, mirrorPose} from './retarget.js';
 import * as Face from './face.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 // OSC in (see osc.js and setupOsc below)

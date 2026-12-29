@@ -2,7 +2,10 @@
 
 Every version links to its commit: the files exactly as they were, and what changed.
 
-## v1.8.0 — 2026-12-28 · [8b46127](https://github.com/Pdaa/gnm-full-tracker/commit/8b46127e94dc0274d125a584c835db6e0c30f5ed)
+## v1.9.0 — 2026-12-29 · [cbd2f92](https://github.com/Pdaa/gnm-full-tracker/commit/cbd2f92928068d444b688d7b2c17fed296a6c94f)
+Face fitting closer to Google's GNM fitter: tongue landmarks out of the main solve, two pose+expression rounds per frame, lighter expression and head-shape regularisation
+
+## v1.8.0 — 2026-12-28 · [3d7b8d2](https://github.com/Pdaa/gnm-full-tracker/commit/3d7b8d2cedb4d36826738530f287839e2c1054bf)
 Face fitting follows Google's GNM fitter more closely: neck and eyeball landmarks left out, exact perspective gradient, head shape refined from keyframes spread over time
 
 ## v1.7.0 — 2026-12-28 · [7c73ee3](https://github.com/Pdaa/gnm-full-tracker/commit/7c73ee3828f1e69a89ff0ea0564cd60967bebadb)

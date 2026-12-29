@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
-  "date": "2026-12-28",
-  "notes": "Face fitting follows Google's GNM fitter more closely: neck and eyeball landmarks left out, exact perspective gradient, head shape refined from keyframes spread over time"
+  "version": "1.9.0",
+  "date": "2026-12-29",
+  "notes": "Face fitting closer to Google's GNM fitter: tongue landmarks out of the main solve, two pose+expression rounds per frame, lighter expression and head-shape regularisation"
 }
